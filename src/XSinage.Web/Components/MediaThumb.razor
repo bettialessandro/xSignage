@@ -1,10 +1,18 @@
 @if (Asset.Type == MediaType.Immagine)
 {
-    <img src="/media/@Asset.FileName" class="@Class" style="@Style" loading="lazy" />
+    <img src="media/@Asset.FileName" class="@Class" style="@Style" loading="lazy" />
 }
 else if (Asset.Type == MediaType.Video)
 {
-    <video src="/media/@(Asset.FileName)#t=0.5" class="@Class" style="@Style" muted preload="metadata"></video>
+    <video src="media/@(Asset.FileName)#t=0.5" class="@Class" style="@Style" muted preload="metadata"></video>
+}
+else if (Asset.Type == MediaType.PaginaWeb)
+{
+    <div class="@Class d-flex flex-column align-items-center justify-content-center text-center" title="@Asset.Url"
+         style="@Style;background:linear-gradient(135deg,#1a1100,#2a1a33);color:var(--lc-blue);min-width:80px;overflow:hidden">
+        <i class="bi bi-globe2" style="font-size:2rem"></i>
+        <span class="small text-truncate px-1" style="max-width:100%;color:var(--lc-peach)">@Asset.FileName</span>
+    </div>
 }
 else
 {

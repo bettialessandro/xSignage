@@ -53,7 +53,17 @@ src/XSinage.Web/
 - **Libreria media**: upload multiplo JPG/PNG/WEBP/GIF/MP4/WEBM fino a 500 MB per file; aggiunta di video YouTube da link (watch, youtu.be, shorts, embed, live o ID). Un media in uso in una scaletta non si può eliminare.
 - **Programmazione monitor** (`/screens/{id}`): scaletta con riordino ↑↓, durata, finestra dal/al (ora locale del server), aggiunta con un clic dalla libreria, URL del monitor con pulsanti "Apri player" e "Copia".
 - **Player** (`/p/{code}`, alias `/player/{code}`): HTML+JS **senza Blazor/SignalR** (scelta deliberata, per robustezza su monitor sempre accesi). Interroga `/api/player/{code}` ogni 30 s e riparte se cambiano versione o elementi; se la rete cade continua con l'ultima scaletta; ricarica completa ogni 6 h; `object-fit: contain` su sfondo nero; dissolvenza tra immagini; video muti; un solo elemento → loop. YouTube tramite IFrame API: muto, controls=0, `pointer-events:none`, riparte da solo se va in pausa, salta il video se dà errore (3 s) o se l'API non si carica (10 s).
-- **Accesso**: tutte le pagine admin richiedono `[Authorize(Roles = "Admin")]`. Link "Register" rimosso dal menu (la pagina `/Account/Register` esiste ancora). `RequireConfirmedAccount = false`.
+- **Pagina web come media** (`MediaType.PaginaWeb = 3`, URL in `MediaAsset.Url`, host in `FileName`): il player la mostra in un `<iframe sandbox="allow-scripts allow-same-origin">` per `DurationSeconds` (default 30), poi torna alla scaletta; se la pagina non carica entro 6 s la mostra comunque; quando esce la svuota (`about:blank`). Non si naviga fuori dal player, altrimenti non si potrebbe tornare indietro. Quando la si aggiunge, `SignageService.AddWebPageAsync` controlla `X-Frame-Options` e CSP `frame-ancestors` (HttpClient "framecheck", timeout 8 s) e mostra un avviso non bloccante; avvisa anche per i link http. Esempio verificato e incorporabile: `https://www.net13server.net/spinnakersrl/doc/countdown/index.html` (countdown campagna sconti).
+- **Rotazione** (`Screen.Rotation`: 0/90/180/270): il player ruota lo `#stage` via CSS, per i monitor girati solo fisicamente con l'uscita video ancora orizzontale. Si imposta nella maschera del monitor.
+- **Libreria media**: per ogni media mostra i monitor in cui è programmato (pulsanti che aprono la scaletta), con i filtri Tutti / In programmazione / Non usati; un media in uso mostra "In uso" al posto di Elimina.
+- **Utenti e ruoli** (`Services/UserAdminService.cs`, pagina `/users`, solo Admin):
+  - `Admin` gestisce tutto, compresi gli utenti; `Editor` gestisce negozi, monitor, media e scalette, ma non gli utenti. Costanti in `Seeder`: `AdminRole`, `EditorRole`, `StaffRoles` (da usare nelle pagine di contenuto), `AllRoles`.
+  - L'admin crea gli utenti (email + password + ruolo), cambia il ruolo, reimposta la password, blocca/sblocca, elimina (con conferma).
+  - Protezioni: non si può eliminare, bloccare o declassare se stessi; deve restare almeno un Admin attivo. Dopo un cambio di ruolo o un blocco viene aggiornato il security stamp (le sessioni aperte si adeguano alla rivalidazione, ogni 30 minuti circa).
+  - **Niente registrazione libera**: eliminate `Register.razor` e `ResendEmailConfirmation.razor`; dal login tolti i link registrazione, password dimenticata e reinvio conferma (non c'è un servizio email).
+  - Utente autenticato senza permesso → messaggio "Accesso negato" (in `Routes.razor`) invece del redirect al login.
+  - **Esci in alto a destra**: nella barra superiore (`MainLayout`) nome utente, ruolo e pulsante "Esci" (POST a `Account/Logout`); su mobile la barra resta visibile. Nel menu laterale: "Utenti" (solo Admin) e "Profilo".
+- `RequireConfirmedAccount = false`.
 
 ## Preferenze dell'utente sull'interfaccia
 
@@ -80,6 +90,24 @@ dotnet run --no-launch-profile --urls http://localhost:5080
 
 Per riavviare: fermare i processi `dotnet`/`XSinage.Web` con `5080` nella riga di comando, poi `dotnet build` e `dotnet run --no-build ...`.
 
+## Pubblicazione in sottocartella
+
+L'app funziona sia alla radice di un dominio sia in una sottocartella (es. `www.net13server6.net/xsinage/`), senza cambiare codice:
+- `<base href>` in `App.razor` è calcolato da `Request.PathBase`.
+- Il player riceve il prefisso (`BASE`) e lo usa per `api/player`; il manifest restituisce i media come `{PathBase}/media/...`.
+- Le miniature usano `media/...` relativo (si risolve tramite `<base href>`).
+- **IIS**: pubblicare come *Applicazione* (non directory virtuale): il PathBase arriva da solo.
+- **Altri host o test locale**: impostare `PathBase` (es. `/xsinage`) in configurazione o con la variabile d'ambiente `PathBase`. `Program.cs` chiama `UsePathBase` e poi `UseRouting()` esplicito: serve, altrimenti il routing implicito valuta l'indirizzo con il prefisso ancora presente.
+- Verificato sotto `/xsinage` (base, CSS/JS 200, redirect al login, player, manifest, file media) e alla radice.
+
+## Pubblicazione su IIS (test online funzionante)
+
+- URL di test: `https://www.net13server6.net/xsinage/` → cartella `C:\inetpub\wwwroot\xSinage\`, applicazione IIS `/xSinage` (il PathBase arriva da IIS).
+- Publish: `dotnet publish src\XSinage.Web\XSinage.Web.csproj -c Release -o publish` (cartella `publish/` esclusa da git). La stringa di connessione sta in `publish\appsettings.Production.json`, che esiste **solo** lì: non va mai committata né sovrascritta sul server.
+- **Permessi**: l'utente dell'Application Pool deve avere il permesso di Modifica su `Storage` (contiene `media` e `keys`): `icacls "<sito>\Storage" /grant "IIS AppPool\<pool>:(OI)(CI)M" /T`. Senza permesso, l'app ora parte lo stesso e la pagina Libreria media mostra l'errore (`MediaStorage.Problem`).
+- Chiavi DataProtection salvate in `Storage\keys` (configurabile con `DataProtection:KeysPath`), così i login sopravvivono ai riavvii del pool.
+- Quando si ripubblica, non cancellare `Storage` sul server (contiene i media e le chiavi). In alternativa spostare i media con `MediaStorage:Path`.
+
 ## Insidie già incontrate
 
 - **Avviare in `Development`** con `dotnet run`: in Production il bundle CSS isolato (`XSinage.Web.styles.css`) dà errore 500 e la grafica sparisce. Il problema non si presenta con `dotnet publish`.
@@ -95,8 +123,8 @@ Per riavviare: fermare i processi `dotnet`/`XSinage.Web` con `5080` nella riga d
 
 1. **Pubblicazione online** con dominio e HTTPS (IIS con Hosting Bundle .NET 10, oppure cloud): senza, i monitor dei negozi non raggiungono il player. Host non ancora scelto.
 2. **Utente SQL dedicato** al posto di `sa`, con permessi solo su `XSinage`; consigliato cambiare la password di `sa` (è stata condivisa in chat).
-3. Cambiare la password admin di seed; valutare la disattivazione completa di `/Account/Register`.
+3. Cambiare la password admin di seed. (`ExternalLogin.razor` può ancora creare utenti, ma non ci sono provider esterni configurati.)
 4. **Scalette condivise** assegnabili a più monitor (es. tutti i verticali).
-5. **Ruolo "grafico"** limitato a libreria e scalette.
+5. ~~Ruolo "grafico"~~ → fatto come ruolo `Editor` (può comunque gestire negozi e monitor).
 6. Opzionale: ritaglio del video YouTube per nascondere titolo e logo; anteprima del player nella pagina del monitor.
 7. Nessun test automatico presente.

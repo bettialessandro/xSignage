@@ -136,6 +136,18 @@ input[type=file]::file-selector-button {
 .lc-top .seg-a { width: 130px; background: var(--lc-lilac); }
 .lc-top .seg-b { width: 70px; background: var(--lc-blue); }
 .lc-top .seg-c { width: 36px; background: var(--lc-rose); border-radius: 0 36px 36px 0; }
+.lc-top .seg-user {
+    display: flex; align-items: center; gap: .8rem;
+    background: var(--lc-peach); color: #000;
+    padding: 0 10px 0 18px; border-radius: 0 999px 999px 0;
+    text-transform: uppercase; letter-spacing: .06em; font-size: .95rem;
+}
+.lc-top .seg-user .who { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.lc-top .seg-user .role { background: #000; color: var(--lc-peach); border-radius: 999px; padding: .05rem .6rem; font-size: .75rem; letter-spacing: .12em; }
+.lc-top .seg-user form { margin: 0; }
+.lc-top .seg-user .btn { box-shadow: 0 0 0 3px #000; }
+.alert-warning-lc { background: #261a00; border: 2px solid var(--lc-gold); color: var(--lc-peach); border-radius: 24px; padding: .5rem 1.2rem; }
+.alert-success-lc { background: #0d1f08; border: 2px solid var(--lc-green); color: var(--lc-peach); border-radius: 999px; padding: .4rem 1.2rem; }
 
 .lc-side { grid-area: 2 / 1; display: flex; flex-direction: column; gap: 8px; }
 .lc-btn {
@@ -169,13 +181,16 @@ input[type=file]::file-selector-button {
 .lc-stat.s3 .n { background: var(--lc-green); } .lc-stat.s3 .t { background: var(--lc-peach); }
 
 @media (max-width: 800px) {
-    .lc { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; padding: 6px; }
+    .lc { grid-template-columns: 1fr; grid-template-rows: auto auto auto 1fr; padding: 6px; }
     .lc-elbow { grid-area: 1 / 1; height: 56px; border-radius: 40px 0 0 0; }
-    .lc-top { display: none; }
-    .lc-side { grid-area: 2 / 1; flex-direction: row; flex-wrap: wrap; }
+    .lc-top { grid-area: 2 / 1; }
+    .lc-top .seg:not(.seg-user) { display: none; }
+    .lc-top .seg-user { flex: 1; justify-content: space-between; min-height: 48px; border-radius: 999px; }
+    .lc-top .seg-user .who { overflow: hidden; text-overflow: ellipsis; }
+    .lc-side { grid-area: 3 / 1; flex-direction: row; flex-wrap: wrap; }
     .lc-btn { width: auto; flex: 1 1 45%; border-radius: 999px; }
     .lc-fill, .lc-user { display: none; }
-    .lc-main { grid-area: 3 / 1; padding: .8rem .2rem; }
+    .lc-main { grid-area: 4 / 1; padding: .8rem .2rem; }
 }
 
 #blazor-error-ui { background: var(--lc-rose); color: #000; }

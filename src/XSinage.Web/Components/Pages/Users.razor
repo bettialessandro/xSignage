@@ -1,0 +1,149 @@
+@page "/users"
+@attribute [Authorize(Roles = Seeder.AdminRole)]
+@rendermode InteractiveServer
+@using System.Security.Claims
+@inject UserAdminService Admin
+
+<PageTitle>Utenti</PageTitle>
+<h1>Utenti</h1>
+
+<p class="text-muted"><i class="bi bi-info-circle"></i>
+    <b>Admin</b>: gestisce tutto, compresi gli utenti. <b>Editor</b>: gestisce negozi, monitor, media e scalette, ma non gli utenti.
+</p>
+
+@if (message is not null) { <div class="alert alert-success-lc mb-3"><i class="bi bi-check-circle"></i> @message</div> }
+@if (error is not null) { <div class="alert alert-danger mb-3"><i class="bi bi-exclamation-triangle"></i> @error</div> }
+
+@if (users is null) { <p>Caricamento…</p> }
+else
+{
+    <div class="card mb-3"><div class="card-body">
+        <table class="table align-middle mb-0">
+            <thead><tr><th>Email</th><th>Ruolo</th><th>Stato</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var u in users)
+            {
+                var isMe = u.Id == currentUserId;
+                <tr @key="u.Id">
+                    <td><i class="bi bi-person"></i> @u.Email @if (isMe) { <span class="badge bg-dark ms-1">Tu</span> }</td>
+                    <td style="width:170px">
+                        <select class="form-select form-select-sm" value="@(u.Role ?? "")" disabled="@isMe" @onchange="e => ChangeRole(u, e.Value?.ToString())">
+                            @if (u.Role is null) { <option value="">— nessuno —</option> }
+                            @foreach (var r in Seeder.AllRoles) { <option value="@r">@r</option> }
+                        </select>
+                    </td>
+                    <td>
+                        @if (u.IsLockedOut) { <span class="badge bg-danger">Bloccato</span> }
+                        else if (u.Role is null) { <span class="badge bg-secondary">Senza accesso</span> }
+                        else { <span class="badge bg-success">Attivo</span> }
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-link" @onclick="() => StartReset(u)"><i class="bi bi-key"></i> Password</button>
+                        @if (!isMe)
+                        {
+                            @if (u.IsLockedOut)
+                            {
+                                <button class="btn btn-sm btn-success" @onclick="() => Lock(u, false)"><i class="bi bi-unlock"></i> Sblocca</button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-secondary" @onclick="() => Lock(u, true)"><i class="bi bi-lock"></i> Blocca</button>
+                            }
+                            @if (confirmDeleteId == u.Id)
+                            {
+                                <button class="btn btn-sm btn-danger" @onclick="() => Delete(u)"><i class="bi bi-trash"></i> Conferma</button>
+                                <button class="btn btn-sm btn-secondary" @onclick="() => confirmDeleteId = null"><i class="bi bi-x-lg"></i></button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-danger" @onclick="() => confirmDeleteId = u.Id"><i class="bi bi-trash"></i></button>
+                            }
+                        }
+                    </td>
+                </tr>
+                @if (resetFor?.Id == u.Id)
+                {
+                    <tr>
+                        <td colspan="4">
+                            <div class="input-group" style="max-width:560px">
+                                <input type="password" class="form-control" placeholder="Nuova password per @u.Email" @bind="resetPassword" @bind:event="oninput" autocomplete="new-password" />
+                                <button class="btn btn-primary" @onclick="DoReset" disabled="@string.IsNullOrWhiteSpace(resetPassword)"><i class="bi bi-check-lg"></i> Imposta</button>
+                            </div>
+                            <button class="btn btn-sm btn-secondary mt-2" @onclick="() => resetFor = null"><i class="bi bi-x-lg"></i> Annulla</button>
+                        </td>
+                    </tr>
+                }
+            }
+            </tbody>
+        </table>
+    </div></div>
+
+    <div class="card border-primary"><div class="card-body">
+        <h5><i class="bi bi-person-plus"></i> Nuovo utente</h5>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4"><label class="form-label">Email</label><input type="email" class="form-control" @bind="newEmail" @bind:event="oninput" placeholder="nome@azienda.it" autocomplete="off" /></div>
+            <div class="col-md-3"><label class="form-label">Password</label><input type="password" class="form-control" @bind="newPassword" @bind:event="oninput" autocomplete="new-password" /></div>
+            <div class="col-md-2"><label class="form-label">Ruolo</label>
+                <select class="form-select" @bind="newRole">
+                    @foreach (var r in Seeder.AllRoles) { <option value="@r">@r</option> }
+                </select>
+            </div>
+            <div class="col-md-3">
+                <button class="btn btn-primary" @onclick="Create" disabled="@(string.IsNullOrWhiteSpace(newEmail) || string.IsNullOrWhiteSpace(newPassword))"><i class="bi bi-plus-lg"></i> Crea utente</button>
+            </div>
+        </div>
+        <div class="form-text mt-2">Password: almeno 6 caratteri, con maiuscola, minuscola, numero e simbolo.</div>
+    </div></div>
+}
+
+@code {
+    [CascadingParameter] Task<AuthenticationState>? AuthState { get; set; }
+
+    List<UserRow>? users;
+    string currentUserId = "";
+    string? message, error, confirmDeleteId;
+    string newEmail = "", newPassword = "", newRole = Seeder.EditorRole;
+    UserRow? resetFor;
+    string resetPassword = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthState is not null)
+            currentUserId = (await AuthState).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    async Task Load() => users = await Admin.ListAsync();
+
+    async Task Run(Func<Task> action, string ok)
+    {
+        message = error = null;
+        try { await action(); message = ok; }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        confirmDeleteId = null;
+        await Load();
+    }
+
+    Task Create() => Run(async () =>
+    {
+        await Admin.CreateAsync(newEmail, newPassword, newRole);
+        newEmail = newPassword = "";
+    }, $"Utente {newEmail.Trim()} creato.");
+
+    Task ChangeRole(UserRow u, string? role) =>
+        string.IsNullOrEmpty(role) ? Task.CompletedTask : Run(() => Admin.SetRoleAsync(u.Id, role, currentUserId), $"{u.Email} ora è {role}.");
+
+    Task Lock(UserRow u, bool locked) =>
+        Run(() => Admin.SetLockedAsync(u.Id, locked, currentUserId), locked ? $"{u.Email} bloccato." : $"{u.Email} sbloccato.");
+
+    Task Delete(UserRow u) => Run(() => Admin.DeleteAsync(u.Id, currentUserId), $"Utente {u.Email} eliminato.");
+
+    void StartReset(UserRow u) { resetFor = u; resetPassword = ""; message = error = null; }
+
+    Task DoReset()
+    {
+        var u = resetFor!;
+        return Run(async () => { await Admin.ResetPasswordAsync(u.Id, resetPassword); resetFor = null; resetPassword = ""; },
+                   $"Password di {u.Email} aggiornata.");
+    }
+}

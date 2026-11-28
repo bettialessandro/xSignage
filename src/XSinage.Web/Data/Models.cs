@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace XSinage.Web.Data;
 
 public enum Orientation { Verticale = 0, Orizzontale = 1 }
-public enum MediaType { Immagine = 0, Video = 1, YouTube = 2 }
+public enum MediaType { Immagine = 0, Video = 1, YouTube = 2, PaginaWeb = 3 }
 
 /// <summary>Boutique / punto vendita.</summary>
 public class Store
@@ -31,6 +31,8 @@ public class Screen
     public int DiagonalInches { get; set; } = 85;
     public int ResolutionWidth { get; set; } = 1080;
     public int ResolutionHeight { get; set; } = 1920;
+    /// <summary>Rotazione in gradi (0, 90, 180, 270) applicata dal player, per monitor girati solo fisicamente.</summary>
+    public int Rotation { get; set; }
     public DateTime? LastSeenUtc { get; set; }
     /// <summary>Incrementato a ogni modifica della programmazione: i player si ricaricano quando cambia.</summary>
     public int Version { get; set; } = 1;
@@ -48,6 +50,8 @@ public class MediaAsset
     /// <summary>Nome file su disco (GUID + estensione); per i media YouTube contiene l'ID del video.</summary>
     [Required, MaxLength(100)] public string FileName { get; set; } = "";
     [MaxLength(100)] public string ContentType { get; set; } = "";
+    /// <summary>Indirizzo della pagina per i media di tipo PaginaWeb.</summary>
+    [MaxLength(2000)] public string? Url { get; set; }
     public long SizeBytes { get; set; }
     public DateTime UploadedUtc { get; set; } = DateTime.UtcNow;
 }

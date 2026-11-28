@@ -1,5 +1,5 @@
 @page "/stores"
-@attribute [Authorize(Roles = Seeder.AdminRole)]
+@attribute [Authorize(Roles = Seeder.StaffRoles)]
 @rendermode InteractiveServer
 @inject SignageService Svc
 @inject NavigationManager Nav
@@ -77,6 +77,14 @@ else
                 <div class="col-md-2"><label class="form-label">Pollici</label><InputNumber class="form-control" @bind-Value="screen.DiagonalInches" /></div>
                 <div class="col-md-2"><label class="form-label">Larghezza px</label><InputNumber class="form-control" @bind-Value="screen.ResolutionWidth" /></div>
                 <div class="col-md-2"><label class="form-label">Altezza px</label><InputNumber class="form-control" @bind-Value="screen.ResolutionHeight" /></div>
+                <div class="col-md-3"><label class="form-label">Rotazione contenuto</label>
+                    <InputSelect class="form-select" @bind-Value="screen.Rotation">
+                        <option value="0">Nessuna (uscita già corretta)</option>
+                        <option value="90">90° orario</option>
+                        <option value="270">90° antiorario</option>
+                        <option value="180">180° (capovolto)</option>
+                    </InputSelect></div>
+                <div class="col-12 form-text">Usa la rotazione solo se il monitor è girato fisicamente ma il dispositivo collegato esce ancora in orizzontale (o viceversa).</div>
             </div>
             <button class="btn btn-primary mt-3" type="submit"><i class="bi bi-check-lg"></i> Salva</button>
             <button class="btn btn-secondary mt-3" type="button" @onclick="() => screen = null"><i class="bi bi-x-lg"></i> Annulla</button>
@@ -99,7 +107,7 @@ else
 
     string? screenError;
     void NewScreen(int storeId) { screen = new() { StoreId = storeId }; store = null; screenError = null; }
-    void EditScreen(Screen s) { screenError = null; screen = new() { Id = s.Id, StoreId = s.StoreId, Code = s.Code, Name = s.Name, Orientation = s.Orientation, DiagonalInches = s.DiagonalInches, ResolutionWidth = s.ResolutionWidth, ResolutionHeight = s.ResolutionHeight }; store = null; }
+    void EditScreen(Screen s) { screenError = null; screen = new() { Id = s.Id, StoreId = s.StoreId, Code = s.Code, Name = s.Name, Orientation = s.Orientation, DiagonalInches = s.DiagonalInches, ResolutionWidth = s.ResolutionWidth, ResolutionHeight = s.ResolutionHeight, Rotation = s.Rotation }; store = null; }
     async Task SaveScreen()
     {
         try { await Svc.SaveScreenAsync(screen!); screen = null; screenError = null; await Load(); }

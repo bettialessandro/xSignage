@@ -1,5 +1,5 @@
 @page "/screens/{Id:int}"
-@attribute [Authorize(Roles = Seeder.AdminRole)]
+@attribute [Authorize(Roles = Seeder.StaffRoles)]
 @rendermode InteractiveServer
 @inject SignageService Svc
 @inject NavigationManager Nav
@@ -38,7 +38,7 @@ else
                         </td>
                         <td>@it.MediaAsset.Title<div class="small text-muted">@it.MediaAsset.Type</div></td>
                         <td style="width:130px">
-                            @if (it.MediaAsset.Type == MediaType.Immagine)
+                            @if (it.MediaAsset.Type is MediaType.Immagine or MediaType.PaginaWeb)
                             {
                                 <div class="input-group input-group-sm"><input type="number" min="1" class="form-control" value="@it.DurationSeconds" @onchange="e => SetDuration(it, e)" /><span class="input-group-text">sec</span></div>
                             }
@@ -83,7 +83,7 @@ else
 
     static string Fmt(DateTime? utc) => utc is null ? "" : DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-ddTHH:mm");
 
-    async Task Add(MediaAsset m) { await Svc.AddItemAsync(Id, m.Id, 10); await Load(); }
+    async Task Add(MediaAsset m) { await Svc.AddItemAsync(Id, m.Id, m.Type == MediaType.PaginaWeb ? 30 : 10); await Load(); }
     async Task Remove(PlaylistItem it) { await Svc.RemoveItemAsync(it.Id); await Load(); }
     async Task Move(PlaylistItem it, int d) { await Svc.MoveItemAsync(it.Id, d); await Load(); }
     async Task SetDuration(PlaylistItem it, ChangeEventArgs e)

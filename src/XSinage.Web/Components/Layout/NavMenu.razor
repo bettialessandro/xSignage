@@ -2,25 +2,20 @@
 @inject NavigationManager NavigationManager
 
 <nav class="lc-side">
-    <NavLink class="lc-btn c-orange" href="" Match="NavLinkMatch.All">Dashboard <i class="bi bi-speedometer2"></i></NavLink>
-    <NavLink class="lc-btn c-lilac" href="stores">Negozi e monitor <i class="bi bi-shop-window"></i></NavLink>
-    <NavLink class="lc-btn c-blue" href="media">Libreria media <i class="bi bi-collection-play"></i></NavLink>
+    @* Il menu compare solo a chi ha effettuato l'accesso con un ruolo valido. *@
+    <AuthorizeView Roles="@Seeder.StaffRoles">
+        <NavLink class="lc-btn c-orange" href="" Match="NavLinkMatch.All">Dashboard <i class="bi bi-speedometer2"></i></NavLink>
+        <NavLink class="lc-btn c-lilac" href="stores">Negozi e monitor <i class="bi bi-shop-window"></i></NavLink>
+        <NavLink class="lc-btn c-blue" href="media">Libreria media <i class="bi bi-collection-play"></i></NavLink>
+    </AuthorizeView>
+    <AuthorizeView Roles="@Seeder.AdminRole">
+        <NavLink class="lc-btn c-violet" href="users">Utenti <i class="bi bi-people"></i></NavLink>
+    </AuthorizeView>
 
     <div class="lc-fill"></div>
 
     <AuthorizeView>
-        <Authorized>
-            <div class="lc-user">@context.User.Identity?.Name</div>
-            <NavLink class="lc-btn c-gold" href="Account/Manage">Profilo <i class="bi bi-person-circle"></i></NavLink>
-            <form action="Account/Logout" method="post">
-                <AntiforgeryToken />
-                <input type="hidden" name="ReturnUrl" value="@currentUrl" />
-                <button type="submit" class="lc-btn c-rose">Esci <i class="bi bi-box-arrow-right"></i></button>
-            </form>
-        </Authorized>
-        <NotAuthorized>
-            <NavLink class="lc-btn c-gold" href="Account/Login">Accedi <i class="bi bi-box-arrow-in-right"></i></NavLink>
-        </NotAuthorized>
+        <NavLink class="lc-btn c-gold" href="Account/Manage">Profilo <i class="bi bi-person-circle"></i></NavLink>
     </AuthorizeView>
 </nav>
 

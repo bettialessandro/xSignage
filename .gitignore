@@ -485,3 +485,6 @@ $RECYCLE.BIN/
 src/XSinage.Web/Storage/
 *.log
 *.err
+
+# Output di pubblicazione
+publish/

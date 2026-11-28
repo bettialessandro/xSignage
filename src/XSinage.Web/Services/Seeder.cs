@@ -6,7 +6,13 @@ namespace XSinage.Web.Services;
 
 public static class Seeder
 {
+    /// <summary>Gestisce tutto, compresi gli utenti.</summary>
     public const string AdminRole = "Admin";
+    /// <summary>Gestisce negozi, monitor, media e scalette, ma non gli utenti.</summary>
+    public const string EditorRole = "Editor";
+    /// <summary>Ruoli che possono usare l'area di gestione contenuti.</summary>
+    public const string StaffRoles = AdminRole + "," + EditorRole;
+    public static readonly string[] AllRoles = [AdminRole, EditorRole];
 
     public static async Task RunAsync(IServiceProvider services, IConfiguration cfg)
     {
@@ -15,7 +21,8 @@ public static class Seeder
         await sp.GetRequiredService<ApplicationDbContext>().Database.MigrateAsync();
 
         var roles = sp.GetRequiredService<RoleManager<IdentityRole>>();
-        if (!await roles.RoleExistsAsync(AdminRole)) await roles.CreateAsync(new IdentityRole(AdminRole));
+        foreach (var role in AllRoles)
+            if (!await roles.RoleExistsAsync(role)) await roles.CreateAsync(new IdentityRole(role));
 
         var email = cfg["Seed:AdminEmail"] ?? "admin@xsinage.local";
         var password = cfg["Seed:AdminPassword"] ?? "Admin!12345";

@@ -3,7 +3,9 @@ using XSinage.Web.Data;
 
 namespace XSinage.Web.Services;
 
-public class SignageService(IDbContextFactory<ApplicationDbContext> factory, MediaStorage storage)
+public record MediaUsage(int ScreenId, string StoreName, string ScreenName, string Code);
+
+public class SignageService(IDbContextFactory<ApplicationDbContext> factory, MediaStorage storage, IHttpClientFactory http)
 {
     // ---------- Negozi ----------
     public async Task<List<Store>> GetStoresAsync()
@@ -41,18 +43,19 @@ public class SignageService(IDbContextFactory<ApplicationDbContext> factory, Med
         s.Code = (s.Code ?? "").Trim();
         if (await db.Screens.AnyAsync(x => x.Code == s.Code && x.Id != s.Id))
             throw new InvalidOperationException($"Il codice '{s.Code}' è già usato da un altro monitor.");
+        if (s.Rotation is not (0 or 90 or 180 or 270)) throw new InvalidOperationException("Rotazione non valida.");
         if (s.Id == 0)
         {
             db.Screens.Add(new Screen
             {
-                StoreId = s.StoreId, Code = s.Code, Name = s.Name, Orientation = s.Orientation, DiagonalInches = s.DiagonalInches,
+                StoreId = s.StoreId, Code = s.Code, Name = s.Name, Rotation = s.Rotation, Orientation = s.Orientation, DiagonalInches = s.DiagonalInches,
                 ResolutionWidth = s.ResolutionWidth, ResolutionHeight = s.ResolutionHeight
             });
         }
         else
         {
             var e = await db.Screens.FindAsync(s.Id) ?? throw new InvalidOperationException("Schermo non trovato");
-            e.Code = s.Code; e.Name = s.Name; e.Orientation = s.Orientation; e.DiagonalInches = s.DiagonalInches;
+            e.Code = s.Code; e.Name = s.Name; e.Rotation = s.Rotation; e.Orientation = s.Orientation; e.DiagonalInches = s.DiagonalInches;
             e.ResolutionWidth = s.ResolutionWidth; e.ResolutionHeight = s.ResolutionHeight; e.Version++;
         }
         await db.SaveChangesAsync();
@@ -71,6 +74,22 @@ public class SignageService(IDbContextFactory<ApplicationDbContext> factory, Med
         return await db.MediaAssets.OrderByDescending(m => m.UploadedUtc).ToListAsync();
     }
 
+    /// <summary>Per ogni media, i monitor nella cui scaletta compare (una voce per monitor).</summary>
+    public async Task<Dictionary<int, List<MediaUsage>>> GetMediaUsageAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var rows = await db.PlaylistItems
+            .Select(p => new { p.MediaAssetId, p.ScreenId, Store = p.Screen!.Store!.Name, p.Screen.Name, p.Screen.Code })
+            .Distinct()
+            .ToListAsync();
+        return rows
+            .GroupBy(r => r.MediaAssetId)
+            .ToDictionary(g => g.Key, g => g
+                .Select(r => new MediaUsage(r.ScreenId, r.Store, r.Name, r.Code))
+                .OrderBy(u => u.StoreName).ThenBy(u => u.ScreenName)
+                .ToList());
+    }
+
     public async Task<MediaAsset> AddMediaAsync(string title, string originalName, string contentType, Stream content, long maxBytes)
     {
         var ext = Path.GetExtension(originalName).ToLowerInvariant();
@@ -80,6 +99,7 @@ public class SignageService(IDbContextFactory<ApplicationDbContext> factory, Med
             ".mp4" or ".webm" => MediaType.Video,
             _ => throw new InvalidOperationException("Formato non supportato (usa JPG, PNG, WEBP, GIF, MP4, WEBM).")
         };
+        storage.EnsureAvailable();
         var fileName = Guid.NewGuid().ToString("N") + ext;
         await using (var fs = File.Create(storage.PathOf(fileName)))
             await content.CopyToAsync(fs);
@@ -107,6 +127,65 @@ public class SignageService(IDbContextFactory<ApplicationDbContext> factory, Med
         db.MediaAssets.Add(asset);
         await db.SaveChangesAsync();
         return asset;
+    }
+
+    /// <summary>
+    /// Aggiunge una pagina web. Restituisce un avviso (non bloccante) se il sito sembra vietare
+    /// di essere mostrato dentro un'altra pagina (X-Frame-Options / CSP frame-ancestors).
+    /// </summary>
+    public async Task<string?> AddWebPageAsync(string title, string url)
+    {
+        url = url.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != Uri.UriSchemeHttps && u.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("Indirizzo non valido: deve iniziare con https:// (o http://).");
+
+        var asset = new MediaAsset
+        {
+            Title = string.IsNullOrWhiteSpace(title) ? u.Host : title.Trim(),
+            Type = MediaType.PaginaWeb, FileName = u.Host.Length > 100 ? u.Host[..100] : u.Host,
+            ContentType = "text/html", Url = u.ToString()
+        };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.MediaAssets.Add(asset);
+            await db.SaveChangesAsync();
+        }
+
+        var warnings = new List<string>();
+        if (u.Scheme == Uri.UriSchemeHttp)
+            warnings.Add("Il link è http: se il sito XSinage è pubblicato in https, il browser del monitor lo bloccherà. Usa https:// se possibile.");
+        var framing = await CheckFramingAsync(u);
+        if (framing is not null) warnings.Add(framing);
+        return warnings.Count == 0 ? null : string.Join(" ", warnings);
+    }
+
+    private async Task<string?> CheckFramingAsync(Uri u)
+    {
+        try
+        {
+            using var client = http.CreateClient("framecheck");
+            using var resp = await client.GetAsync(u, HttpCompletionOption.ResponseHeadersRead);
+            if (resp.Headers.TryGetValues("X-Frame-Options", out var xfo))
+            {
+                var v = string.Join(",", xfo).ToUpperInvariant();
+                if (v.Contains("DENY") || v.Contains("SAMEORIGIN"))
+                    return $"Attenzione: il sito {u.Host} vieta di essere mostrato dentro altre pagine (X-Frame-Options: {v}). Sul monitor apparirà vuoto o con un errore.";
+            }
+            if (resp.Headers.TryGetValues("Content-Security-Policy", out var csp))
+            {
+                var fa = string.Join(";", csp).Split(';').Select(p => p.Trim())
+                    .FirstOrDefault(p => p.StartsWith("frame-ancestors", StringComparison.OrdinalIgnoreCase));
+                if (fa is not null && !fa.Contains('*'))
+                    return $"Attenzione: il sito {u.Host} limita dove può essere mostrato ({fa}). Sul monitor potrebbe apparire vuoto.";
+            }
+            if (!resp.IsSuccessStatusCode)
+                return $"Attenzione: il sito ha risposto con errore {(int)resp.StatusCode}.";
+            return null;
+        }
+        catch (Exception)
+        {
+            return $"Non è stato possibile raggiungere {u.Host} per verificarlo: controlla l'indirizzo.";
+        }
     }
 
     /// <summary>Estrae l'ID da link watch, youtu.be, shorts, embed o live; accetta anche l'ID nudo.</summary>
@@ -141,7 +220,7 @@ public class SignageService(IDbContextFactory<ApplicationDbContext> factory, Med
         if (m is null) return true;
         db.MediaAssets.Remove(m);
         await db.SaveChangesAsync();
-        if (m.Type != MediaType.YouTube) storage.Delete(m.FileName);
+        if (m.Type is MediaType.Immagine or MediaType.Video) storage.Delete(m.FileName);
         return true;
     }
 

@@ -6,7 +6,24 @@
         <div class="seg seg-main">Controllo schermi boutique</div>
         <div class="seg seg-a"></div>
         <div class="seg seg-b"></div>
-        <div class="seg seg-c"></div>
+        <AuthorizeView>
+            <Authorized>
+                <div class="seg seg-user">
+                    <span class="who">
+                        <i class="bi bi-person-circle"></i> @context.User.Identity?.Name
+                        <span class="role">@(context.User.IsInRole(Seeder.AdminRole) ? "Admin" : context.User.IsInRole(Seeder.EditorRole) ? "Editor" : "Nessun ruolo")</span>
+                    </span>
+                    <form action="Account/Logout" method="post">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="ReturnUrl" value="Account/Login" />
+                        <button type="submit" class="btn btn-danger btn-sm"><i class="bi bi-power"></i> Esci</button>
+                    </form>
+                </div>
+            </Authorized>
+            <NotAuthorized>
+                <div class="seg seg-c"></div>
+            </NotAuthorized>
+        </AuthorizeView>
     </div>
     <NavMenu />
     <main class="lc-main">

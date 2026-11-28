@@ -1,5 +1,5 @@
-﻿@page "/"
-@attribute [Authorize(Roles = Seeder.AdminRole)]
+@page "/"
+@attribute [Authorize(Roles = Seeder.StaffRoles)]
 @rendermode InteractiveServer
 @implements IDisposable
 @inject SignageService Svc

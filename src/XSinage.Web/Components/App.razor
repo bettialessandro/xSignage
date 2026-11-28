@@ -4,7 +4,8 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <base href="/" />
+    @* Percorso base dinamico: funziona sia alla radice del dominio sia in una sottocartella (es. /xsinage/). *@
+    <base href="@($"{HttpContext?.Request.PathBase}/")" />
     <ResourcePreloader />
     <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,3 +27,7 @@
 </body>
 
 </html>
+
+@code {
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+}

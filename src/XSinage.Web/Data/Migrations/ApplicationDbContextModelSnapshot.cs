@@ -274,6 +274,10 @@ namespace XSinage.Web.Data.Migrations
                     b.Property<DateTime>("UploadedUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Url")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.HasKey("Id");
 
                     b.ToTable("MediaAssets");
@@ -345,6 +349,9 @@ namespace XSinage.Web.Data.Migrations
                         .HasColumnType("int");
 
                     b.Property<int>("ResolutionWidth")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Rotation")
                         .HasColumnType("int");
 
                     b.Property<int>("StoreId")

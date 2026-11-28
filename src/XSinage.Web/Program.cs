@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
@@ -42,9 +43,41 @@ builder.Services.AddIdentityCore<ApplicationUser>(options =>
 
 builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
 builder.Services.AddScoped<SignageService>();
+builder.Services.AddScoped<UserAdminService>();
+builder.Services.AddHttpClient("framecheck", c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(8);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; XSinage-LinkCheck/1.0)");
+});
 builder.Services.AddSingleton<MediaStorage>();
 
+// Chiavi di cifratura (cookie di login, antiforgery) salvate su disco: senza, su IIS senza profilo utente
+// restano in memoria e a ogni riavvio del pool tutti vengono disconnessi.
+var keysPath = builder.Configuration["DataProtection:KeysPath"];
+keysPath = Path.GetFullPath(string.IsNullOrWhiteSpace(keysPath)
+    ? Path.Combine(builder.Environment.ContentRootPath, "Storage", "keys") : keysPath);
+try
+{
+    Directory.CreateDirectory(keysPath);
+    builder.Services.AddDataProtection()
+        .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
+        .SetApplicationName("XSinage");
+}
+catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+{
+    // Cartella non scrivibile: si prosegue con le chiavi predefinite (il sito funziona, ma i login non sopravvivono ai riavvii).
+    Console.Error.WriteLine($"ATTENZIONE: impossibile usare '{keysPath}' per le chiavi di DataProtection: {ex.Message}");
+}
+
 var app = builder.Build();
+
+// Pubblicazione in sottocartella (es. /xsinage). Su IIS, come "applicazione", il percorso base arriva
+// automaticamente; per altri host (nginx, Kestrel diretto, test locale) impostare "PathBase" in configurazione.
+var pathBase = app.Configuration["PathBase"];
+if (!string.IsNullOrWhiteSpace(pathBase))
+    app.UsePathBase("/" + pathBase.Trim('/'));
+// Routing esplicito dopo UsePathBase, così le rotte vengono valutate senza il prefisso.
+app.UseRouting();
 
 if (app.Environment.IsDevelopment())
 {
@@ -69,12 +102,15 @@ app.MapStaticAssets();
 
 // File multimediali serviti con supporto Range (necessario per i video).
 var storage = app.Services.GetRequiredService<MediaStorage>();
-app.UseStaticFiles(new StaticFileOptions
+if (Directory.Exists(storage.Root))
 {
-    FileProvider = new PhysicalFileProvider(storage.Root),
-    RequestPath = "/media",
-    OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable"
-});
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(storage.Root),
+        RequestPath = "/media",
+        OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "public,max-age=31536000,immutable"
+    });
+}
 
 app.MapPlayerEndpoints();
 
