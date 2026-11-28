@@ -1,0 +1,21 @@
+@if (Asset.Type == MediaType.Immagine)
+{
+    <img src="/media/@Asset.FileName" class="@Class" style="@Style" loading="lazy" />
+}
+else if (Asset.Type == MediaType.Video)
+{
+    <video src="/media/@(Asset.FileName)#t=0.5" class="@Class" style="@Style" muted preload="metadata"></video>
+}
+else
+{
+    <div class="position-relative d-inline-block w-100">
+        <img src="https://img.youtube.com/vi/@Asset.FileName/hqdefault.jpg" class="@Class" style="@Style" loading="lazy" />
+        <span class="badge bg-danger position-absolute" style="left:4px;bottom:4px">▶ YouTube</span>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public MediaAsset Asset { get; set; } = default!;
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+}

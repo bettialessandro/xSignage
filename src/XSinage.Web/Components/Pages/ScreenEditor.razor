@@ -1,0 +1,99 @@
+@page "/screens/{Id:int}"
+@attribute [Authorize(Roles = Seeder.AdminRole)]
+@rendermode InteractiveServer
+@inject SignageService Svc
+@inject NavigationManager Nav
+
+<PageTitle>Programmazione monitor</PageTitle>
+
+@if (screen is null) { <p>Caricamento…</p> }
+else
+{
+    var url = new Uri(new Uri(Nav.BaseUri), $"p/{screen.Code}").ToString();
+    <h1>@screen.Store?.Name — @screen.Name</h1>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <button class="btn btn-secondary" @onclick='() => Nav.NavigateTo("stores")'><i class="bi bi-arrow-left"></i> Negozi</button>
+        <span class="badge bg-dark fs-6">@screen.Code</span>
+        <span><i class="bi @(screen.Orientation == Orientation.Verticale ? "bi-phone" : "bi-tv")"></i> @screen.Orientation, @screen.DiagonalInches" (@screen.ResolutionWidth×@screen.ResolutionHeight)</span>
+        @if (screen.IsOnline) { <span class="badge bg-success">Online</span> } else { <span class="badge bg-secondary">Offline</span> }
+    </div>
+    <div class="card mb-3"><div class="card-body d-flex flex-wrap align-items-center gap-2">
+        <span class="form-label mb-0">URL del monitor</span>
+        <code class="fs-5">@url</code>
+        <button class="btn btn-success" onclick="window.open('@url','_blank')"><i class="bi bi-play-fill"></i> Apri player</button>
+        <button class="btn btn-link" onclick="navigator.clipboard.writeText('@url')"><i class="bi bi-clipboard"></i> Copia</button>
+    </div></div>
+
+    <div class="row">
+        <div class="col-lg-8">
+            <h4><i class="bi bi-list-ol"></i> Scaletta</h4>
+            @if (screen.Items.Count == 0) { <p class="text-muted">Nessun contenuto. Aggiungine dalla libreria a destra.</p> }
+            <table class="table align-middle">
+                <tbody>
+                @foreach (var it in screen.Items.OrderBy(i => i.Position))
+                {
+                    <tr @key="it.Id">
+                        <td style="width:90px">
+                            <MediaThumb Asset="it.MediaAsset!" Style="width:80px;height:80px;object-fit:cover" />
+                        </td>
+                        <td>@it.MediaAsset.Title<div class="small text-muted">@it.MediaAsset.Type</div></td>
+                        <td style="width:130px">
+                            @if (it.MediaAsset.Type == MediaType.Immagine)
+                            {
+                                <div class="input-group input-group-sm"><input type="number" min="1" class="form-control" value="@it.DurationSeconds" @onchange="e => SetDuration(it, e)" /><span class="input-group-text">sec</span></div>
+                            }
+                            else { <span class="text-muted small">durata video</span> }
+                        </td>
+                        <td style="width:210px" class="small">
+                            dal <input type="datetime-local" class="form-control form-control-sm" value="@Fmt(it.ValidFromUtc)" @onchange="e => SetDate(it, e, true)" />
+                            al <input type="datetime-local" class="form-control form-control-sm" value="@Fmt(it.ValidToUtc)" @onchange="e => SetDate(it, e, false)" />
+                        </td>
+                        <td class="text-nowrap">
+                            <button class="btn btn-sm btn-secondary" title="Su" @onclick="() => Move(it, -1)"><i class="bi bi-arrow-up"></i></button>
+                            <button class="btn btn-sm btn-secondary" title="Giù" @onclick="() => Move(it, 1)"><i class="bi bi-arrow-down"></i></button>
+                            <button class="btn btn-sm btn-danger" title="Rimuovi" @onclick="() => Remove(it)"><i class="bi bi-x-lg"></i></button>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="col-lg-4">
+            <h4><i class="bi bi-collection-play"></i> Libreria <small>clic per aggiungere</small></h4>
+            <div class="d-flex flex-wrap gap-2">
+            @foreach (var m in media)
+            {
+                <button class="btn p-1 border" title="@m.Title — clic per aggiungere" @onclick="() => Add(m)">
+                    <MediaThumb Asset="m" Style="width:90px;height:90px;object-fit:cover" />
+                </button>
+            }
+            </div>
+            <p class="small text-muted mt-2">Le modifiche sono pubblicate sul monitor entro 30 secondi. Date/ore nel fuso orario locale.</p>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    Screen? screen;
+    List<MediaAsset> media = [];
+
+    protected override async Task OnInitializedAsync() { media = await Svc.GetMediaAsync(); await Load(); }
+    async Task Load() => screen = await Svc.GetScreenAsync(Id);
+
+    static string Fmt(DateTime? utc) => utc is null ? "" : DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-ddTHH:mm");
+
+    async Task Add(MediaAsset m) { await Svc.AddItemAsync(Id, m.Id, 10); await Load(); }
+    async Task Remove(PlaylistItem it) { await Svc.RemoveItemAsync(it.Id); await Load(); }
+    async Task Move(PlaylistItem it, int d) { await Svc.MoveItemAsync(it.Id, d); await Load(); }
+    async Task SetDuration(PlaylistItem it, ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var v)) { it.DurationSeconds = v; await Svc.UpdateItemAsync(it); await Load(); }
+    }
+    async Task SetDate(PlaylistItem it, ChangeEventArgs e, bool from)
+    {
+        DateTime? d = DateTime.TryParse(e.Value?.ToString(), out var v) ? DateTime.SpecifyKind(v, DateTimeKind.Local).ToUniversalTime() : null;
+        if (from) it.ValidFromUtc = d; else it.ValidToUtc = d;
+        await Svc.UpdateItemAsync(it); await Load();
+    }
+}

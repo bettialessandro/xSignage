@@ -1,0 +1,72 @@
+﻿@page "/"
+@attribute [Authorize(Roles = Seeder.AdminRole)]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject SignageService Svc
+@inject NavigationManager Nav
+
+<PageTitle>Dashboard</PageTitle>
+<h1>Dashboard</h1>
+
+@if (stores is null) { <p>Caricamento…</p> }
+else if (stores.Count == 0)
+{
+    <p>Nessun negozio configurato.</p>
+    <button class="btn btn-primary" @onclick='() => Nav.NavigateTo("stores")'><i class="bi bi-plus-lg"></i> Configura il primo negozio</button>
+}
+else
+{
+    var screens = stores.SelectMany(s => s.Screens).ToList();
+    <div class="mb-3">
+        <div class="lc-stat"><span class="n">@stores.Count</span><span class="t">Negozi</span></div>
+        <div class="lc-stat s2"><span class="n">@screens.Count</span><span class="t">Monitor</span></div>
+        <div class="lc-stat s3"><span class="n">@screens.Count(s => s.IsOnline)</span><span class="t">Online</span></div>
+    </div>
+
+    @foreach (var st in stores)
+    {
+        <div class="card mb-3"><div class="card-body">
+            <h4 class="mb-2"><i class="bi bi-shop"></i> @st.Name <small>@st.Address @st.City</small></h4>
+            @if (st.Screens.Count == 0) { <p class="text-muted mb-0">Nessun monitor.</p> }
+            else
+            {
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Codice</th><th>Monitor</th><th>Formato</th><th>Contenuti</th><th>Stato</th><th>Ultimo contatto</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var s in st.Screens.OrderBy(x => x.Name))
+                    {
+                        <tr>
+                            <td><span class="badge bg-dark">@s.Code</span></td>
+                            <td>@s.Name</td>
+                            <td><i class="bi @(s.Orientation == Orientation.Verticale ? "bi-phone" : "bi-tv")"></i> @s.DiagonalInches" @s.ResolutionWidth×@s.ResolutionHeight</td>
+                            <td>@s.Items.Count</td>
+                            <td>@if (s.IsOnline) { <span class="badge bg-success">Online</span> } else { <span class="badge bg-secondary">Offline</span> }</td>
+                            <td>@(s.LastSeenUtc?.ToLocalTime().ToString("dd/MM HH:mm:ss") ?? "mai")</td>
+                            <td class="text-end text-nowrap">
+                                <button class="btn btn-sm btn-primary" @onclick='() => Nav.NavigateTo($"screens/{s.Id}")'><i class="bi bi-sliders"></i> Programma</button>
+                                <button class="btn btn-sm btn-success" onclick="window.open('p/@s.Code','_blank')"><i class="bi bi-play-fill"></i> Player</button>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            }
+        </div></div>
+    }
+}
+
+@code {
+    List<Store>? stores;
+    System.Threading.Timer? timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        stores = await Svc.GetStoresAsync();
+        timer = new(async _ =>
+        {
+            try { stores = await Svc.GetStoresAsync(); await InvokeAsync(StateHasChanged); } catch { }
+        }, null, 15000, 15000);
+    }
+
+    public void Dispose() => timer?.Dispose();
+}

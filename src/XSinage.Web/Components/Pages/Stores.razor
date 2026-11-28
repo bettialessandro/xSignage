@@ -1,0 +1,116 @@
+@page "/stores"
+@attribute [Authorize(Roles = Seeder.AdminRole)]
+@rendermode InteractiveServer
+@inject SignageService Svc
+@inject NavigationManager Nav
+
+<PageTitle>Negozi e monitor</PageTitle>
+<h1>Negozi e monitor</h1>
+
+@if (stores is null) { <p>Caricamento…</p> }
+else
+{
+    @foreach (var st in stores)
+    {
+        <div class="card mb-3"><div class="card-body">
+            <div class="d-flex justify-content-between">
+                <h4><i class="bi bi-shop"></i> @st.Name <small>@st.Address @st.City</small></h4>
+                <div class="text-nowrap">
+                    <button class="btn btn-sm btn-secondary" @onclick="() => EditStore(st)"><i class="bi bi-pencil"></i> Modifica</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => DeleteStore(st)"><i class="bi bi-trash"></i> Elimina</button>
+                </div>
+            </div>
+            <table class="table table-sm align-middle my-2">
+                <tbody>
+                @foreach (var s in st.Screens.OrderBy(x => x.Name))
+                {
+                    <tr>
+                        <td style="width:110px"><span class="badge bg-dark">@s.Code</span></td>
+                        <td>@s.Name</td>
+                        <td><i class="bi @(s.Orientation == Orientation.Verticale ? "bi-phone" : "bi-tv")"></i> @s.Orientation, @s.DiagonalInches" @s.ResolutionWidth×@s.ResolutionHeight</td>
+                        <td class="text-end text-nowrap">
+                            <button class="btn btn-sm btn-primary" @onclick='() => Nav.NavigateTo($"screens/{s.Id}")'><i class="bi bi-sliders"></i> Programma</button>
+                            <button class="btn btn-sm btn-link" @onclick="() => EditScreen(s)"><i class="bi bi-pencil"></i> Modifica</button>
+                            <button class="btn btn-sm btn-danger" @onclick="() => DeleteScreen(s)"><i class="bi bi-trash"></i></button>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            <button class="btn btn-sm btn-success" @onclick="() => NewScreen(st.Id)"><i class="bi bi-plus-lg"></i> Aggiungi monitor</button>
+        </div></div>
+    }
+    <button class="btn btn-primary" @onclick="NewStore"><i class="bi bi-plus-lg"></i> Nuovo negozio</button>
+}
+
+@if (store is not null)
+{
+    <div class="card mt-4 border-primary"><div class="card-body">
+        <h5>@(store.Id == 0 ? "Nuovo negozio" : "Modifica negozio")</h5>
+        <EditForm Model="store" OnValidSubmit="SaveStore" FormName="storeform">
+            <DataAnnotationsValidator /><ValidationSummary />
+            <div class="row g-2">
+                <div class="col-md-4"><label class="form-label">Nome</label><InputText class="form-control" @bind-Value="store.Name" /></div>
+                <div class="col-md-4"><label class="form-label">Indirizzo</label><InputText class="form-control" @bind-Value="store.Address" /></div>
+                <div class="col-md-4"><label class="form-label">Città</label><InputText class="form-control" @bind-Value="store.City" /></div>
+            </div>
+            <button class="btn btn-primary mt-3" type="submit"><i class="bi bi-check-lg"></i> Salva</button>
+            <button class="btn btn-secondary mt-3" type="button" @onclick="() => store = null"><i class="bi bi-x-lg"></i> Annulla</button>
+        </EditForm>
+    </div></div>
+}
+
+@if (screen is not null)
+{
+    <div class="card mt-4 border-primary"><div class="card-body">
+        <h5>@(screen.Id == 0 ? "Nuovo monitor" : "Modifica monitor")</h5>
+        <EditForm Model="screen" OnValidSubmit="SaveScreen" FormName="screenform">
+            <DataAnnotationsValidator /><ValidationSummary />
+            @if (screenError is not null) { <div class="alert alert-danger py-1">@screenError</div> }
+            <div class="row g-2">
+                <div class="col-md-2"><label class="form-label">Codice (per il telecomando)</label><InputText class="form-control" @bind-Value="screen.Code" placeholder="101_1" /></div>
+                <div class="col-md-3"><label class="form-label">Nome</label><InputText class="form-control" @bind-Value="screen.Name" placeholder="Vetrina 1" /></div>
+                <div class="col-md-2"><label class="form-label">Orientamento</label>
+                    <InputSelect class="form-select" Value="screen.Orientation" ValueExpression="() => screen.Orientation" ValueChanged="(Orientation o) => SetOrientation(o)">
+                        @foreach (var o in Enum.GetValues<Orientation>()) { <option value="@o">@o</option> }
+                    </InputSelect></div>
+                <div class="col-md-2"><label class="form-label">Pollici</label><InputNumber class="form-control" @bind-Value="screen.DiagonalInches" /></div>
+                <div class="col-md-2"><label class="form-label">Larghezza px</label><InputNumber class="form-control" @bind-Value="screen.ResolutionWidth" /></div>
+                <div class="col-md-2"><label class="form-label">Altezza px</label><InputNumber class="form-control" @bind-Value="screen.ResolutionHeight" /></div>
+            </div>
+            <button class="btn btn-primary mt-3" type="submit"><i class="bi bi-check-lg"></i> Salva</button>
+            <button class="btn btn-secondary mt-3" type="button" @onclick="() => screen = null"><i class="bi bi-x-lg"></i> Annulla</button>
+        </EditForm>
+    </div></div>
+}
+
+@code {
+    List<Store>? stores;
+    Store? store;
+    Screen? screen;
+
+    protected override async Task OnInitializedAsync() => await Load();
+    async Task Load() => stores = await Svc.GetStoresAsync();
+
+    void NewStore() { store = new(); screen = null; }
+    void EditStore(Store s) { store = new() { Id = s.Id, Name = s.Name, Address = s.Address, City = s.City }; screen = null; }
+    async Task SaveStore() { await Svc.SaveStoreAsync(store!); store = null; await Load(); }
+    async Task DeleteStore(Store s) { await Svc.DeleteStoreAsync(s.Id); await Load(); }
+
+    string? screenError;
+    void NewScreen(int storeId) { screen = new() { StoreId = storeId }; store = null; screenError = null; }
+    void EditScreen(Screen s) { screenError = null; screen = new() { Id = s.Id, StoreId = s.StoreId, Code = s.Code, Name = s.Name, Orientation = s.Orientation, DiagonalInches = s.DiagonalInches, ResolutionWidth = s.ResolutionWidth, ResolutionHeight = s.ResolutionHeight }; store = null; }
+    async Task SaveScreen()
+    {
+        try { await Svc.SaveScreenAsync(screen!); screen = null; screenError = null; await Load(); }
+        catch (InvalidOperationException ex) { screenError = ex.Message; }
+    }
+    async Task DeleteScreen(Screen s) { await Svc.DeleteScreenAsync(s.Id); await Load(); }
+
+    void SetOrientation(Orientation o)
+    {
+        screen!.Orientation = o;
+        var (w, h) = (Math.Min(screen.ResolutionWidth, screen.ResolutionHeight), Math.Max(screen.ResolutionWidth, screen.ResolutionHeight));
+        (screen.ResolutionWidth, screen.ResolutionHeight) = o == Orientation.Verticale ? (w, h) : (h, w);
+    }
+}

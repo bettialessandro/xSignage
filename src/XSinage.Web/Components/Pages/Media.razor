@@ -1,0 +1,82 @@
+@page "/media"
+@attribute [Authorize(Roles = Seeder.AdminRole)]
+@rendermode InteractiveServer
+@inject SignageService Svc
+
+<PageTitle>Libreria media</PageTitle>
+<h1>Libreria media</h1>
+
+<div class="card mb-3"><div class="card-body">
+    <label class="form-label">Carica immagini (JPG, PNG, WEBP, GIF) o video (MP4, WEBM) — max 500 MB ciascuno</label>
+    <InputFile class="form-control" OnChange="Upload" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.mp4,.webm" />
+    @if (busy) { <div class="mt-2">Caricamento in corso…</div> }
+    <hr />
+    <label class="form-label">Oppure aggiungi un video YouTube incollando il link</label>
+    <div class="input-group">
+        <input class="form-control" placeholder="https://www.youtube.com/watch?v=…" @bind="ytUrl" @bind:event="oninput" />
+        <input class="form-control" style="max-width:260px" placeholder="Titolo (facoltativo)" @bind="ytTitle" />
+        <button class="btn btn-danger" @onclick="AddYouTube" disabled="@string.IsNullOrWhiteSpace(ytUrl)"><i class="bi bi-youtube"></i> Aggiungi</button>
+    </div>
+    <div class="form-text">Il video non viene copiato: il monitor lo riproduce da YouTube (serve internet). Alcuni video non consentono l'incorporamento e verranno saltati.</div>
+    @if (error is not null) { <div class="text-danger mt-2">@error</div> }
+</div></div>
+
+@if (items is not null)
+{
+    <div class="row g-3">
+    @foreach (var m in items)
+    {
+        <div class="col-6 col-md-3 col-lg-2">
+            <div class="card h-100">
+                <MediaThumb Asset="m" Class="card-img-top" Style="height:140px;object-fit:cover" />
+                <div class="card-body p-2">
+                    <div class="small text-truncate" title="@m.Title">@m.Title</div>
+                    <div class="small text-muted">@m.Type · @Size(m.SizeBytes)</div>
+                    <button class="btn btn-sm btn-danger mt-1" @onclick="() => Delete(m)"><i class="bi bi-trash"></i> Elimina</button>
+                </div>
+            </div>
+        </div>
+    }
+    </div>
+}
+
+@code {
+    const long Max = 500L * 1024 * 1024;
+    List<MediaAsset>? items;
+    bool busy; string? error;
+
+    protected override async Task OnInitializedAsync() => items = await Svc.GetMediaAsync();
+
+    string ytUrl = "", ytTitle = "";
+
+    async Task AddYouTube()
+    {
+        error = null;
+        try { await Svc.AddYouTubeAsync(ytTitle, ytUrl); ytUrl = ytTitle = ""; }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        items = await Svc.GetMediaAsync();
+    }
+
+    static string Size(long b) => b == 0 ? "link" : b >= 1024 * 1024 ? $"{b / 1024.0 / 1024:F1} MB" : $"{b / 1024} KB";
+
+    async Task Upload(InputFileChangeEventArgs e)
+    {
+        busy = true; error = null;
+        try
+        {
+            foreach (var f in e.GetMultipleFiles(50))
+            {
+                try { await using var s = f.OpenReadStream(Max); await Svc.AddMediaAsync("", f.Name, f.ContentType, s, Max); }
+                catch (Exception ex) { error = $"{f.Name}: {ex.Message}"; }
+            }
+        }
+        finally { busy = false; items = await Svc.GetMediaAsync(); }
+    }
+
+    async Task Delete(MediaAsset m)
+    {
+        error = null;
+        if (!await Svc.DeleteMediaAsync(m.Id)) error = $"'{m.Title}' è usato in una scaletta: rimuovilo prima dai monitor.";
+        items = await Svc.GetMediaAsync();
+    }
+}
