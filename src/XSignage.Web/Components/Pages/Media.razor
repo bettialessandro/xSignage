@@ -1,0 +1,159 @@
+@page "/media"
+@attribute [Authorize(Roles = Seeder.StaffRoles)]
+@rendermode InteractiveServer
+@inject SignageService Svc
+@inject NavigationManager Nav
+@inject MediaStorage Storage
+
+<PageTitle>Libreria media</PageTitle>
+<h1>Libreria media</h1>
+
+@if (!Storage.IsAvailable)
+{
+    <div class="alert alert-danger mb-3" style="border-radius:24px"><i class="bi bi-exclamation-octagon"></i> @Storage.Problem</div>
+}
+
+<div class="card mb-3"><div class="card-body">
+    <label class="form-label">Carica immagini (JPG, PNG, WEBP, AVIF, GIF) o video (MP4, WEBM) — max 500 MB ciascuno</label>
+    <InputFile class="form-control" OnChange="Upload" multiple accept=".jpg,.jpeg,.png,.webp,.avif,.gif,.mp4,.webm" />
+    @if (busy) { <div class="mt-2">Caricamento in corso…</div> }
+    <hr />
+    <label class="form-label">Oppure aggiungi un video YouTube incollando il link</label>
+    <div class="input-group">
+        <input class="form-control" placeholder="https://www.youtube.com/watch?v=…" @bind="ytUrl" @bind:event="oninput" />
+        <input class="form-control" style="max-width:260px" placeholder="Titolo (facoltativo)" @bind="ytTitle" />
+        <button class="btn btn-danger" @onclick="AddYouTube" disabled="@string.IsNullOrWhiteSpace(ytUrl)"><i class="bi bi-youtube"></i> Aggiungi</button>
+    </div>
+    <div class="form-text">Il video non viene copiato: il monitor lo riproduce da YouTube (serve internet). Alcuni video non consentono l'incorporamento e verranno saltati.</div>
+    <hr />
+    <label class="form-label">Oppure aggiungi una pagina web (sito aziendale, pagina HTML di una campagna…)</label>
+    <div class="input-group">
+        <input class="form-control" placeholder="https://www.esempio.it/promo" @bind="webUrl" @bind:event="oninput" />
+        <input class="form-control" style="max-width:260px" placeholder="Titolo (facoltativo)" @bind="webTitle" />
+        <button class="btn btn-success" @onclick="AddWeb" disabled="@(string.IsNullOrWhiteSpace(webUrl) || busy)"><i class="bi bi-globe2"></i> Aggiungi</button>
+    </div>
+    <div class="form-text">Il monitor mostra la pagina per i secondi impostati in scaletta, poi torna alla sequenza. Alcuni siti vietano di essere mostrati dentro altre pagine: in quel caso ti avviso.</div>
+    @if (warning is not null) { <div class="alert alert-warning-lc mt-2"><i class="bi bi-exclamation-triangle"></i> @warning</div> }
+    @if (error is not null) { <div class="text-danger mt-2">@error</div> }
+</div></div>
+
+@if (items is not null)
+{
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <button class="btn btn-sm @(filter == "all" ? "btn-primary" : "btn-secondary")" @onclick='() => filter = "all"'><i class="bi bi-grid"></i> Tutti (@items.Count)</button>
+        <button class="btn btn-sm @(filter == "used" ? "btn-primary" : "btn-secondary")" @onclick='() => filter = "used"'><i class="bi bi-display"></i> In programmazione (@items.Count(m => usage.ContainsKey(m.Id)))</button>
+        <button class="btn btn-sm @(filter == "free" ? "btn-primary" : "btn-secondary")" @onclick='() => filter = "free"'><i class="bi bi-circle"></i> Non usati (@items.Count(m => !usage.ContainsKey(m.Id)))</button>
+    </div>
+
+    <div class="row g-3">
+    @foreach (var m in Visible)
+    {
+        var used = usage.GetValueOrDefault(m.Id) ?? [];
+        <div class="col-6 col-md-4 col-lg-3 col-xxl-2" @key="m.Id">
+            <div class="card h-100">
+                <MediaThumb Asset="m" Class="card-img-top" Style="height:140px;object-fit:cover" />
+                <div class="card-body p-2 d-flex flex-column">
+                    <div class="small text-truncate" title="@m.Title">@m.Title</div>
+                    <div class="small text-muted">@m.Type · @Size(m.SizeBytes)</div>
+
+                    <div class="media-usage mt-2">
+                        @if (used.Count == 0)
+                        {
+                            <span class="small text-muted"><i class="bi bi-circle"></i> Non programmato</span>
+                        }
+                        else
+                        {
+                            <div class="small text-uppercase" style="color:var(--lc-gold)"><i class="bi bi-display"></i> Su @used.Count monitor</div>
+                            @foreach (var u in used)
+                            {
+                                <button class="btn btn-sm btn-success w-100 justify-content-start mt-1 text-truncate" title="Apri la programmazione di @u.StoreName — @u.ScreenName"
+                                        @onclick='() => Nav.NavigateTo($"screens/{u.ScreenId}")'>
+                                    <span class="badge bg-dark">@u.Code</span> <span class="text-truncate">@u.StoreName · @u.ScreenName</span>
+                                </button>
+                            }
+                        }
+                    </div>
+
+                    <div class="mt-auto pt-2">
+                        @if (used.Count == 0)
+                        {
+                            <button class="btn btn-sm btn-danger" @onclick="() => Delete(m)"><i class="bi bi-trash"></i> Elimina</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm btn-danger" disabled title="Rimuovilo prima dai monitor"><i class="bi bi-lock"></i> In uso</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    </div>
+}
+
+@code {
+    const long Max = 500L * 1024 * 1024;
+    List<MediaAsset>? items;
+    Dictionary<int, List<MediaUsage>> usage = [];
+    string filter = "all";
+    bool busy; string? error;
+
+    IEnumerable<MediaAsset> Visible => filter switch
+    {
+        "used" => items!.Where(m => usage.ContainsKey(m.Id)),
+        "free" => items!.Where(m => !usage.ContainsKey(m.Id)),
+        _ => items!
+    };
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    async Task Load()
+    {
+        items = await Svc.GetMediaAsync();
+        usage = await Svc.GetMediaUsageAsync();
+    }
+
+    string ytUrl = "", ytTitle = "";
+    string webUrl = "", webTitle = "";
+    string? warning;
+
+    async Task AddWeb()
+    {
+        error = warning = null; busy = true;
+        try { warning = await Svc.AddWebPageAsync(webTitle, webUrl); webUrl = webTitle = ""; }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        finally { busy = false; }
+        await Load();
+    }
+
+    async Task AddYouTube()
+    {
+        error = null;
+        try { await Svc.AddYouTubeAsync(ytTitle, ytUrl); ytUrl = ytTitle = ""; }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        await Load();
+    }
+
+    static string Size(long b) => b == 0 ? "link" : b >= 1024 * 1024 ? $"{b / 1024.0 / 1024:F1} MB" : $"{b / 1024} KB";
+
+    async Task Upload(InputFileChangeEventArgs e)
+    {
+        busy = true; error = null;
+        try
+        {
+            foreach (var f in e.GetMultipleFiles(50))
+            {
+                try { await using var s = f.OpenReadStream(Max); await Svc.AddMediaAsync("", f.Name, f.ContentType, s, Max); }
+                catch (Exception ex) { error = $"{f.Name}: {ex.Message}"; }
+            }
+        }
+        finally { busy = false; await Load(); }
+    }
+
+    async Task Delete(MediaAsset m)
+    {
+        error = null;
+        if (!await Svc.DeleteMediaAsync(m.Id)) error = $"'{m.Title}' è usato in una scaletta: rimuovilo prima dai monitor.";
+        await Load();
+    }
+}

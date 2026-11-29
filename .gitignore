@@ -481,8 +481,8 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# XSinage: file multimediali caricati
-src/XSinage.Web/Storage/
+# xSignage: file multimediali caricati
+src/XSignage.Web/Storage/
 *.log
 *.err
 

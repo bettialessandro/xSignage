@@ -1,4 +1,4 @@
-# XSinage — memoria di progetto
+# xSignage — memoria di progetto
 
 Documento di contesto per le sessioni di Claude. Contiene requisiti, decisioni prese e insidie già incontrate. **Lingua di lavoro con l'utente: italiano.**
 
@@ -16,16 +16,17 @@ Contenuti per monitor: **più immagini in sequenza, un video, o video YouTube**,
 
 ## Stack (vincoli dell'utente)
 
-- **Blazor .NET 10**, modalità Interactive Server (`src/XSinage.Web`, creato dal template `blazor --auth Individual`)
+- **Blazor .NET 10**, modalità Interactive Server (`src/XSignage.Web`, creato dal template `blazor --auth Individual`)
 - **SQL Server** con EF Core 10 (`Microsoft.EntityFrameworkCore.SqlServer`)
 - ASP.NET Core Identity con ruoli
 - Bootstrap 5.3 (in `wwwroot/lib`) + Bootstrap Icons 1.11.3 (CDN jsDelivr) + font Google "Antonio"
-- Repository: https://github.com/bettialessandro/xSinage (branch `main`). Identità git locale: `bettialessandro`.
+- Repository: https://github.com/bettialessandro/xSignage (branch `main`). Identità git locale: `bettialessandro`.
+- **Nome corretto: xSignage** (prima era scritto per errore "XSinage"). Nel codice: progetto e namespace `XSignage.Web`, testo visibile `xSignage`. Restano col vecchio nome, perché sono risorse già esistenti: utente seed `admin@xsinage.local` (cambiarlo creerebbe un secondo admin), cartella e applicazione IIS `xSinage`.
 
 ## Struttura
 
 ```
-src/XSinage.Web/
+src/XSignage.Web/
   Data/Models.cs               Store, Screen, MediaAsset, PlaylistItem, enum Orientation/MediaType
   Data/ApplicationDbContext.cs DbSet + relazioni (cascade negozio→schermi→scaletta; Restrict media→scaletta)
   Data/Migrations/             migrazione "Initial"
@@ -75,20 +76,20 @@ src/XSinage.Web/
 ## Ambiente e database
 
 - Macchina di sviluppo Windows 11, .NET SDK 10.0.102, SQL Server LocalDB disponibile (`(localdb)\MSSQLLocalDB`, valore di default in `appsettings.json`).
-- **Database in uso: SQL Server 2016 remoto `www.net13server6.net`, database `XSinage`**, utente `sa`. **La password NON è nel repository**: va chiesta all'utente e passata con la variabile d'ambiente `ConnectionStrings__DefaultConnection` (aggiungere `TrustServerCertificate=True;MultipleActiveResultSets=true`).
+- **Database in uso: SQL Server 2016 remoto `www.net13server6.net`, database `Xsignage`** (rinominato da `XSinage`), utente `sa`. **La password NON è nel repository**: va chiesta all'utente e passata con la variabile d'ambiente `ConnectionStrings__DefaultConnection` (aggiungere `TrustServerCertificate=True;MultipleActiveResultSets=true`).
 - Quel server ospita **altri database di produzione** (pranzinet, xinvoicecode, XMAG_MCP, xmagdemo): non toccarli. Mai eseguire `DELETE` o `UPDATE` senza `WHERE` sul database remoto. I dati di test vanno creati e rimossi con filtri precisi.
 - Utenti: `admin@xsinage.local` (password di seed `Admin!12345`, da cambiare) e `a.betti@net13.it` (Admin, assegnato a mano).
 
 ### Avvio locale
 
 ```powershell
-cd C:\Progetti\XSinage\src\XSinage.Web
+cd C:\Progetti\xSignage\src\XSignage.Web
 $env:ASPNETCORE_ENVIRONMENT='Development'
-$env:ConnectionStrings__DefaultConnection='Server=www.net13server6.net;Database=XSinage;User Id=sa;Password=<chiedere>;TrustServerCertificate=True;MultipleActiveResultSets=true'
+$env:ConnectionStrings__DefaultConnection='Server=www.net13server6.net;Database=Xsignage;User Id=sa;Password=<chiedere>;TrustServerCertificate=True;MultipleActiveResultSets=true'
 dotnet run --no-launch-profile --urls http://localhost:5080
 ```
 
-Per riavviare: fermare i processi `dotnet`/`XSinage.Web` con `5080` nella riga di comando, poi `dotnet build` e `dotnet run --no-build ...`.
+Per riavviare: fermare i processi `dotnet`/`XSignage.Web` con `5080` nella riga di comando, poi `dotnet build` e `dotnet run --no-build ...`.
 
 ## Pubblicazione in sottocartella
 
@@ -97,20 +98,20 @@ L'app funziona sia alla radice di un dominio sia in una sottocartella (es. `www.
 - Il player riceve il prefisso (`BASE`) e lo usa per `api/player`; il manifest restituisce i media come `{PathBase}/media/...`.
 - Le miniature usano `media/...` relativo (si risolve tramite `<base href>`).
 - **IIS**: pubblicare come *Applicazione* (non directory virtuale): il PathBase arriva da solo.
-- **Altri host o test locale**: impostare `PathBase` (es. `/xsinage`) in configurazione o con la variabile d'ambiente `PathBase`. `Program.cs` chiama `UsePathBase` e poi `UseRouting()` esplicito: serve, altrimenti il routing implicito valuta l'indirizzo con il prefisso ancora presente.
-- Verificato sotto `/xsinage` (base, CSS/JS 200, redirect al login, player, manifest, file media) e alla radice.
+- **Altri host o test locale**: impostare `PathBase` (es. `/xsignage`) in configurazione o con la variabile d'ambiente `PathBase`. `Program.cs` chiama `UsePathBase` e poi `UseRouting()` esplicito: serve, altrimenti il routing implicito valuta l'indirizzo con il prefisso ancora presente.
+- Verificato sotto `/xsinage` (vecchio nome) (base, CSS/JS 200, redirect al login, player, manifest, file media) e alla radice.
 
 ## Pubblicazione su IIS (test online funzionante)
 
 - URL di test: `https://www.net13server6.net/xsinage/` → cartella `C:\inetpub\wwwroot\xSinage\`, applicazione IIS `/xSinage` (il PathBase arriva da IIS).
-- Publish: `dotnet publish src\XSinage.Web\XSinage.Web.csproj -c Release -o publish` (cartella `publish/` esclusa da git). La stringa di connessione sta in `publish\appsettings.Production.json`, che esiste **solo** lì: non va mai committata né sovrascritta sul server.
+- Publish: `dotnet publish src\XSignage.Web\XSignage.Web.csproj -c Release -o publish` (cartella `publish/` esclusa da git). La stringa di connessione sta in `publish\appsettings.Production.json`, che esiste **solo** lì: non va mai committata né sovrascritta sul server.
 - **Permessi**: l'utente dell'Application Pool deve avere il permesso di Modifica su `Storage` (contiene `media` e `keys`): `icacls "<sito>\Storage" /grant "IIS AppPool\<pool>:(OI)(CI)M" /T`. Senza permesso, l'app ora parte lo stesso e la pagina Libreria media mostra l'errore (`MediaStorage.Problem`).
 - Chiavi DataProtection salvate in `Storage\keys` (configurabile con `DataProtection:KeysPath`), così i login sopravvivono ai riavvii del pool.
 - Quando si ripubblica, non cancellare `Storage` sul server (contiene i media e le chiavi). In alternativa spostare i media con `MediaStorage:Path`.
 
 ## Insidie già incontrate
 
-- **Avviare in `Development`** con `dotnet run`: in Production il bundle CSS isolato (`XSinage.Web.styles.css`) dà errore 500 e la grafica sparisce. Il problema non si presenta con `dotnet publish`.
+- **Avviare in `Development`** con `dotnet run`: in Production il bundle CSS isolato (`XSignage.Web.styles.css`) dà errore 500 e la grafica sparisce. Il problema non si presenta con `dotnet publish`.
 - **Codifica dei file**: non usare `Get-Content`/`Set-Content` di Windows PowerShell 5.1 per modificare file `.razor`/`.cs`, perché rovinano i caratteri UTF-8 (×, è, …, —). Usare gli strumenti Edit/Write.
 - Python non è installato; gli heredoc bash lunghi con apici possono fallire: preferire Write.
 - `dotnet-ef` globale è alla versione 9.0.8 (funziona, ma segnala che è più vecchio del runtime).
@@ -122,7 +123,7 @@ L'app funziona sia alla radice di un dominio sia in una sottocartella (es. `www.
 ## Da fare / proposte aperte
 
 1. **Pubblicazione online** con dominio e HTTPS (IIS con Hosting Bundle .NET 10, oppure cloud): senza, i monitor dei negozi non raggiungono il player. Host non ancora scelto.
-2. **Utente SQL dedicato** al posto di `sa`, con permessi solo su `XSinage`; consigliato cambiare la password di `sa` (è stata condivisa in chat).
+2. **Utente SQL dedicato** al posto di `sa`, con permessi solo su `Xsignage`; consigliato cambiare la password di `sa` (è stata condivisa in chat).
 3. Cambiare la password admin di seed. (`ExternalLogin.razor` può ancora creare utenti, ma non ci sono provider esterni configurati.)
 4. **Scalette condivise** assegnabili a più monitor (es. tutti i verticali).
 5. ~~Ruolo "grafico"~~ → fatto come ruolo `Editor` (può comunque gestire negozi e monitor).

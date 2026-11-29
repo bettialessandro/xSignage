@@ -1,4 +1,4 @@
-# XSinage
+# xSignage
 
 Digital signage per boutique: un'area amministrativa web per gestire negozi, monitor (verticali/orizzontali) e scalette di immagini, video e YouTube; ogni monitor apre una pagina player.
 
@@ -7,7 +7,7 @@ Digital signage per boutique: un'area amministrativa web per gestire negozi, mon
 ## Avvio
 
 ```powershell
-cd src/XSinage.Web
+cd src/XSignage.Web
 $env:ConnectionStrings__DefaultConnection = "Server=...;Database=XSinage;User Id=...;Password=...;TrustServerCertificate=True"
 $env:ASPNETCORE_ENVIRONMENT = "Development"
 dotnet run
