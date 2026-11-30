@@ -21,6 +21,7 @@ else
         <div class="lc-stat"><span class="n">@stores.Count</span><span class="t">Negozi</span></div>
         <div class="lc-stat s2"><span class="n">@screens.Count</span><span class="t">Monitor</span></div>
         <div class="lc-stat s3"><span class="n">@screens.Count(s => s.IsOnline)</span><span class="t">Online</span></div>
+        <button class="btn btn-primary ms-2 align-top" @onclick='() => Nav.NavigateTo("stores?new=1")'><i class="bi bi-plus-lg"></i> Nuovo negozio</button>
     </div>
 
     @foreach (var st in stores)

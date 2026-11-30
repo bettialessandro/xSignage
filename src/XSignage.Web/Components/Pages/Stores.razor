@@ -3,9 +3,15 @@
 @rendermode InteractiveServer
 @inject SignageService Svc
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <PageTitle>Negozi e monitor</PageTitle>
 <h1>Negozi e monitor</h1>
+
+<button class="btn btn-primary mb-3" @onclick="NewStore"><i class="bi bi-plus-lg"></i> Nuovo negozio</button>
+
+@StoreForm
+@ScreenForm
 
 @if (stores is null) { <p>Caricamento…</p> }
 else
@@ -40,12 +46,13 @@ else
             <button class="btn btn-sm btn-success" @onclick="() => NewScreen(st.Id)"><i class="bi bi-plus-lg"></i> Aggiungi monitor</button>
         </div></div>
     }
-    <button class="btn btn-primary" @onclick="NewStore"><i class="bi bi-plus-lg"></i> Nuovo negozio</button>
 }
 
+@code {
+    RenderFragment StoreForm => @<text>
 @if (store is not null)
 {
-    <div class="card mt-4 border-primary"><div class="card-body">
+    <div class="card mb-4 border-primary"><div class="card-body">
         <h5>@(store.Id == 0 ? "Nuovo negozio" : "Modifica negozio")</h5>
         <EditForm Model="store" OnValidSubmit="SaveStore" FormName="storeform">
             <DataAnnotationsValidator /><ValidationSummary />
@@ -59,10 +66,12 @@ else
         </EditForm>
     </div></div>
 }
+</text>;
 
+    RenderFragment ScreenForm => @<text>
 @if (screen is not null)
 {
-    <div class="card mt-4 border-primary"><div class="card-body">
+    <div class="card mb-4 border-primary"><div class="card-body">
         <h5>@(screen.Id == 0 ? "Nuovo monitor" : "Modifica monitor")</h5>
         <EditForm Model="screen" OnValidSubmit="SaveScreen" FormName="screenform">
             <DataAnnotationsValidator /><ValidationSummary />
@@ -91,23 +100,40 @@ else
         </EditForm>
     </div></div>
 }
+</text>;
+}
 
 @code {
     List<Store>? stores;
     Store? store;
     Screen? screen;
 
-    protected override async Task OnInitializedAsync() => await Load();
+    [SupplyParameterFromQuery(Name = "new")] public int? New { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (New == 1) NewStore();
+        await Load();
+    }
+
+    // Il modulo sta in cima alla pagina: quando si apre, ci si porta lì.
+    bool scrollTop;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!scrollTop) return;
+        scrollTop = false;
+        try { await JS.InvokeVoidAsync("window.scrollTo", 0, 0); } catch (JSDisconnectedException) { }
+    }
     async Task Load() => stores = await Svc.GetStoresAsync();
 
-    void NewStore() { store = new(); screen = null; }
-    void EditStore(Store s) { store = new() { Id = s.Id, Name = s.Name, Address = s.Address, City = s.City }; screen = null; }
+    void NewStore() { store = new(); screen = null; scrollTop = true; }
+    void EditStore(Store s) { store = new() { Id = s.Id, Name = s.Name, Address = s.Address, City = s.City }; screen = null; scrollTop = true; }
     async Task SaveStore() { await Svc.SaveStoreAsync(store!); store = null; await Load(); }
     async Task DeleteStore(Store s) { await Svc.DeleteStoreAsync(s.Id); await Load(); }
 
     string? screenError;
-    void NewScreen(int storeId) { screen = new() { StoreId = storeId }; store = null; screenError = null; }
-    void EditScreen(Screen s) { screenError = null; screen = new() { Id = s.Id, StoreId = s.StoreId, Code = s.Code, Name = s.Name, Orientation = s.Orientation, DiagonalInches = s.DiagonalInches, ResolutionWidth = s.ResolutionWidth, ResolutionHeight = s.ResolutionHeight, Rotation = s.Rotation }; store = null; }
+    void NewScreen(int storeId) { screen = new() { StoreId = storeId }; store = null; screenError = null; scrollTop = true; }
+    void EditScreen(Screen s) { screenError = null; screen = new() { Id = s.Id, StoreId = s.StoreId, Code = s.Code, Name = s.Name, Orientation = s.Orientation, DiagonalInches = s.DiagonalInches, ResolutionWidth = s.ResolutionWidth, ResolutionHeight = s.ResolutionHeight, Rotation = s.Rotation }; store = null; scrollTop = true; }
     async Task SaveScreen()
     {
         try { await Svc.SaveScreenAsync(screen!); screen = null; screenError = null; await Load(); }
