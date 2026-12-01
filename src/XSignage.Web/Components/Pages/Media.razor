@@ -4,6 +4,8 @@
 @inject SignageService Svc
 @inject NavigationManager Nav
 @inject MediaStorage Storage
+@inject IJSRuntime JS
+@implements IDisposable
 
 <PageTitle>Libreria media</PageTitle>
 <h1>Libreria media</h1>
@@ -14,9 +16,26 @@
 }
 
 <div class="card mb-3"><div class="card-body">
-    <label class="form-label">Carica immagini (JPG, PNG, WEBP, AVIF, GIF) o video (MP4, WEBM) — max 500 MB ciascuno</label>
-    <InputFile class="form-control" OnChange="Upload" multiple accept=".jpg,.jpeg,.png,.webp,.avif,.gif,.mp4,.webm" />
-    @if (busy) { <div class="mt-2">Caricamento in corso…</div> }
+    <label class="form-label">Carica immagini (JPG, PNG, WEBP, AVIF, GIF, max 500 MB) o video (MP4, WEBM, max 4 GB)</label>
+    <input type="file" class="form-control" multiple accept=".jpg,.jpeg,.png,.webp,.avif,.gif,.mp4,.webm" @ref="fileInput" disabled="@uploading" />
+    @if (uploading)
+    {
+        <div class="mt-2 small text-uppercase" style="color:var(--lc-gold)">
+            Caricamento @(upIndex + 1) di @upCount: @upName — @SignageService.FormatSize(upLoaded) / @SignageService.FormatSize(upTotal)
+        </div>
+        <div class="progress mt-1" style="height:14px;border-radius:7px;background:#222">
+            <div class="progress-bar" style="width:@(Pct)%;background:var(--lc-orange)">@(Pct)%</div>
+        </div>
+        <div class="form-text">Non chiudere né ricaricare la pagina finché il caricamento non è terminato.</div>
+    }
+    <hr />
+    <label class="form-label">Oppure aggiungi un'immagine o un video da link (CDN esterno)</label>
+    <div class="input-group">
+        <input class="form-control" placeholder="https://cdn.esempio.com/campagna/banner.jpg oppure spot.mp4" @bind="imgUrl" @bind:event="oninput" />
+        <input class="form-control" style="max-width:260px" placeholder="Titolo (facoltativo)" @bind="imgTitle" />
+        <button class="btn btn-primary" @onclick="AddMediaLink" disabled="@(string.IsNullOrWhiteSpace(imgUrl) || busy)"><i class="bi bi-link-45deg"></i> Aggiungi</button>
+    </div>
+    <div class="form-text">Il file non viene copiato: il monitor lo scarica dal link (serve internet e il link deve restare valido). Il tipo si riconosce dall'estensione; per i video usa MP4 (H.264) o WEBM.</div>
     <hr />
     <label class="form-label">Oppure aggiungi un video YouTube incollando il link</label>
     <div class="input-group">
@@ -54,7 +73,7 @@
                 <MediaThumb Asset="m" Class="card-img-top" Style="height:140px;object-fit:cover" />
                 <div class="card-body p-2 d-flex flex-column">
                     <div class="small text-truncate" title="@m.Title">@m.Title</div>
-                    <div class="small text-muted">@m.Type · @Size(m.SizeBytes)</div>
+                    <div class="small text-muted" title="@m.Url">@m.Type · @Size(m.SizeBytes)</div>
 
                     <div class="media-usage mt-2">
                         @if (used.Count == 0)
@@ -91,8 +110,8 @@
     </div>
 }
 
+
 @code {
-    const long Max = 500L * 1024 * 1024;
     List<MediaAsset>? items;
     Dictionary<int, List<MediaUsage>> usage = [];
     string filter = "all";
@@ -134,21 +153,73 @@
         await Load();
     }
 
-    static string Size(long b) => b == 0 ? "link" : b >= 1024 * 1024 ? $"{b / 1024.0 / 1024:F1} MB" : $"{b / 1024} KB";
+    string imgUrl = "", imgTitle = "";
 
-    async Task Upload(InputFileChangeEventArgs e)
+    async Task AddMediaLink()
     {
-        busy = true; error = null;
-        try
-        {
-            foreach (var f in e.GetMultipleFiles(50))
-            {
-                try { await using var s = f.OpenReadStream(Max); await Svc.AddMediaAsync("", f.Name, f.ContentType, s, Max); }
-                catch (Exception ex) { error = $"{f.Name}: {ex.Message}"; }
-            }
-        }
-        finally { busy = false; await Load(); }
+        error = warning = null; busy = true;
+        try { warning = await Svc.AddMediaLinkAsync(imgTitle, imgUrl); imgUrl = imgTitle = ""; }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        finally { busy = false; }
+        await Load();
     }
+
+    static string Size(long b) => b == 0 ? "link" : SignageService.FormatSize(b);
+
+    // ---------- Caricamento file (HTTP in streaming, vedi wwwroot/upload.js e Services/UploadEndpoints.cs) ----------
+    ElementReference fileInput;
+    DotNetObjectReference<Media>? selfRef;
+    bool uploading;
+    int upIndex, upCount;
+    string upName = "";
+    long upLoaded, upTotal;
+    readonly List<string> upErrors = [];
+    int Pct => upTotal > 0 ? (int)(upLoaded * 100 / upTotal) : 0;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        selfRef = DotNetObjectReference.Create(this);
+        try { await JS.InvokeVoidAsync("xsUpload.init", fileInput, selfRef); }
+        catch (JSException)
+        {
+            // Script non caricato (es. pubblicazione incompleta): la pagina deve restare usabile per link, YouTube e pagine web.
+            error = "Caricamento file non disponibile: lo script upload.js non è stato trovato sul server. Ripubblica il sito copiando anche la cartella wwwroot e il file XSignage.Web.staticwebassets.endpoints.json.";
+            StateHasChanged();
+        }
+    }
+
+    [JSInvokable]
+    public Task UploadStarted(int count)
+    {
+        uploading = true; upCount = count; upIndex = 0; upLoaded = upTotal = 0; upName = "";
+        error = warning = null; upErrors.Clear();
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task UploadProgress(string name, int index, int count, long loaded, long total)
+    {
+        upName = name; upIndex = index; upCount = count; upLoaded = loaded; upTotal = total;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task UploadFileDone(string name, string? err)
+    {
+        if (err is not null) upErrors.Add(err);
+        await InvokeAsync(async () => { await Load(); StateHasChanged(); });
+    }
+
+    [JSInvokable]
+    public Task UploadFinished()
+    {
+        uploading = false;
+        error = upErrors.Count == 0 ? null : string.Join(" · ", upErrors);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => selfRef?.Dispose();
 
     async Task Delete(MediaAsset m)
     {

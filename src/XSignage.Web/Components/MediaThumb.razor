@@ -1,6 +1,22 @@
-@if (Asset.Type == MediaType.Immagine)
+@if (Asset.Type == MediaType.Immagine && Asset.Url is not null)
+{
+    @* Immagine su CDN esterno: caricata direttamente dal link. *@
+    <div class="position-relative d-inline-block w-100">
+        <img src="@Asset.Url" class="@Class" style="@Style" loading="lazy" referrerpolicy="no-referrer" title="@Asset.Url" />
+        <span class="badge bg-dark position-absolute" style="left:4px;bottom:4px;top:auto;font-size:.6rem"><i class="bi bi-link-45deg"></i> Link</span>
+    </div>
+}
+else if (Asset.Type == MediaType.Immagine)
 {
     <img src="media/@Asset.FileName" class="@Class" style="@Style" loading="lazy" />
+}
+else if (Asset.Type == MediaType.Video && Asset.Url is not null)
+{
+    @* Video su CDN esterno: anteprima del primo fotogramma scaricando solo i metadati. *@
+    <div class="position-relative d-inline-block w-100">
+        <video src="@(Asset.Url)#t=0.5" class="@Class" style="@Style" muted preload="metadata" title="@Asset.Url"></video>
+        <span class="badge bg-dark position-absolute" style="left:4px;bottom:4px;top:auto;font-size:.6rem"><i class="bi bi-link-45deg"></i> Link</span>
+    </div>
 }
 else if (Asset.Type == MediaType.Video)
 {

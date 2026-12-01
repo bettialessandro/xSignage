@@ -113,6 +113,7 @@ if (Directory.Exists(storage.Root))
 }
 
 app.MapPlayerEndpoints();
+app.MapUploadEndpoints();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

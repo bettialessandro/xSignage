@@ -48,7 +48,7 @@ public static class PlayerEndpoints
                 {
                     MediaType.YouTube => r.FileName,
                     MediaType.PaginaWeb => r.Url ?? "",
-                    _ => mediaBase + r.FileName
+                    _ => r.Url ?? mediaBase + r.FileName // Url valorizzato = immagine o video su CDN esterno
                 },
                 duration = r.DurationSeconds
             });
@@ -82,7 +82,7 @@ internal static class PlayerHtml
  #msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:#888;font:28px sans-serif;text-align:center}
 </style></head><body>
 <div id="stage">
- <img id="a" class="layer"><img id="b" class="layer"><video id="v" class="layer" muted playsinline></video>
+ <img id="a" class="layer" referrerpolicy="no-referrer"><img id="b" class="layer" referrerpolicy="no-referrer"><video id="v" class="layer" muted playsinline></video>
  <div id="ytwrap" class="layer"><div id="yt"></div></div>
  <iframe id="web" class="layer" sandbox="allow-scripts allow-same-origin" allow="autoplay" referrerpolicy="no-referrer"></iframe>
  <div id="msg">Nessun contenuto programmato</div>

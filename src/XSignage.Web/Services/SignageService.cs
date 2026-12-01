@@ -90,29 +90,143 @@ public class SignageService(IDbContextFactory<ApplicationDbContext> factory, Med
                 .ToList());
     }
 
-    public async Task<MediaAsset> AddMediaAsync(string title, string originalName, string contentType, Stream content, long maxBytes)
+    /// <summary>Dimensione massima di un'immagine caricata.</summary>
+    public const long MaxImageBytes = 500L * 1024 * 1024;
+    /// <summary>Dimensione massima di un video caricato: 4 GB (decimali), sotto il limite assoluto di IIS di 4 294 967 295 byte.</summary>
+    public const long MaxVideoBytes = 4_000_000_000L;
+
+    /// <summary>Tipo del media in base all'estensione; null se il formato non è supportato.</summary>
+    public static MediaType? TypeFromFileName(string name) => Path.GetExtension(name).ToLowerInvariant() switch
+    {
+        ".jpg" or ".jpeg" or ".png" or ".webp" or ".avif" or ".gif" => MediaType.Immagine,
+        ".mp4" or ".webm" => MediaType.Video,
+        _ => null
+    };
+
+    public static long MaxBytesFor(MediaType type) => type == MediaType.Video ? MaxVideoBytes : MaxImageBytes;
+
+    public async Task<MediaAsset> AddMediaAsync(string title, string originalName, string contentType, Stream content, CancellationToken ct = default)
     {
         var ext = Path.GetExtension(originalName).ToLowerInvariant();
-        var type = ext switch
-        {
-            ".jpg" or ".jpeg" or ".png" or ".webp" or ".avif" or ".gif" => MediaType.Immagine,
-            ".mp4" or ".webm" => MediaType.Video,
-            _ => throw new InvalidOperationException("Formato non supportato (usa JPG, PNG, WEBP, GIF, MP4, WEBM).")
-        };
+        var type = TypeFromFileName(originalName)
+            ?? throw new InvalidOperationException("Formato non supportato (usa JPG, PNG, WEBP, AVIF, GIF, MP4, WEBM).");
+        var max = MaxBytesFor(type);
         storage.EnsureAvailable();
         var fileName = Guid.NewGuid().ToString("N") + ext;
-        await using (var fs = File.Create(storage.PathOf(fileName)))
-            await content.CopyToAsync(fs);
+        var path = storage.PathOf(fileName);
+        long size = 0;
+        try
+        {
+            // Copia a blocchi con controllo della dimensione: il file non viene mai tenuto in memoria.
+            await using var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+            var buffer = new byte[1 << 20];
+            int read;
+            while ((read = await content.ReadAsync(buffer, ct)) > 0)
+            {
+                size += read;
+                if (size > max)
+                    throw new InvalidOperationException($"File troppo grande: il massimo per {(type == MediaType.Video ? "i video" : "le immagini")} è {FormatSize(max)}.");
+                await fs.WriteAsync(buffer.AsMemory(0, read), ct);
+            }
+        }
+        catch
+        {
+            // Upload interrotto o rifiutato: niente file a metà sul disco.
+            try { File.Delete(path); } catch { }
+            throw;
+        }
+        if (size == 0)
+        {
+            File.Delete(path);
+            throw new InvalidOperationException("Il file è vuoto.");
+        }
 
         var asset = new MediaAsset
         {
-            Title = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(originalName) : title,
-            Type = type, FileName = fileName, ContentType = contentType, SizeBytes = new FileInfo(storage.PathOf(fileName)).Length
+            Title = Trunc(string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(originalName) : title.Trim(), 150),
+            Type = type, FileName = fileName, ContentType = Trunc(contentType ?? "", 100), SizeBytes = size
         };
         await using var db = await factory.CreateDbContextAsync();
         db.MediaAssets.Add(asset);
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(CancellationToken.None);
         return asset;
+    }
+
+    public static string FormatSize(long b) =>
+        b >= 1_000_000_000 ? $"{b / 1_000_000_000.0:0.#} GB" : b >= 1024 * 1024 ? $"{b / 1024.0 / 1024:0.#} MB" : $"{b / 1024} KB";
+
+    private static string Trunc(string s, int len) => s.Length > len ? s[..len] : s;
+
+    /// <summary>
+    /// Aggiunge un'immagine o un video ospitati altrove (CDN esterno): non vengono copiati, il monitor li scarica dal link.
+    /// Il tipo si ricava dall'estensione del link o, se manca, dal Content-Type restituito dal CDN.
+    /// Restituisce un avviso non bloccante se il link non sembra raggiungibile o adatto.
+    /// </summary>
+    public async Task<string?> AddMediaLinkAsync(string title, string url)
+    {
+        url = url.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != Uri.UriSchemeHttps && u.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("Link non valido: deve iniziare con https:// (o http://).");
+        if (u.AbsoluteUri.Length > 2000) throw new InvalidOperationException("Link troppo lungo (massimo 2000 caratteri).");
+
+        var path = Uri.UnescapeDataString(u.AbsolutePath);
+        var name = Path.GetFileNameWithoutExtension(path);
+        var (warning, contentType) = await CheckMediaLinkAsync(u);
+        var type = TypeFromFileName(path) ?? contentType?.ToLowerInvariant() switch
+        {
+            { } c when c.StartsWith("image/") => MediaType.Immagine,
+            { } c when c.StartsWith("video/") => MediaType.Video,
+            _ => (MediaType?)null
+        };
+        if (type is null)
+            throw new InvalidOperationException(warning
+                ?? $"Non riesco a capire se il link è un'immagine o un video (il CDN risponde {contentType ?? "senza tipo"}). Usa un link che termini con .jpg, .png, .webp, .mp4, .webm…");
+        if (type == MediaType.Video && contentType is { } vct && vct.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+            && vct is not ("video/mp4" or "video/webm"))
+            warning ??= $"Attenzione: il video è in formato {vct}; i browser dei monitor riproducono in modo affidabile solo MP4 (H.264) e WEBM.";
+        if (type == MediaType.Immagine && contentType is { } ict && !ict.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            warning ??= $"Attenzione: il link non restituisce un'immagine ({ict}). Sul monitor l'elemento verrà saltato.";
+        if (type == MediaType.Video && contentType is { } xct && !xct.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+            && xct != "application/octet-stream")
+            warning ??= $"Attenzione: il link non restituisce un video ({xct}). Sul monitor l'elemento verrà saltato.";
+
+        var asset = new MediaAsset
+        {
+            Title = Trunc(string.IsNullOrWhiteSpace(title) ? (string.IsNullOrEmpty(name) ? u.Host : name) : title.Trim(), 150),
+            Type = type.Value, FileName = Trunc(u.Host, 100),
+            ContentType = Trunc(contentType ?? (type == MediaType.Video ? "video/link" : "image/link"), 100), Url = u.AbsoluteUri, SizeBytes = 0
+        };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.MediaAssets.Add(asset);
+            await db.SaveChangesAsync();
+        }
+
+        var warnings = new List<string>();
+        if (u.Scheme == Uri.UriSchemeHttp)
+            warnings.Add("Il link è http: se il sito xSignage è pubblicato in https, il browser del monitor potrebbe bloccarlo. Usa https:// se possibile.");
+        if (warning is not null) warnings.Add(warning);
+        return warnings.Count == 0 ? null : string.Join(" ", warnings);
+    }
+
+    /// <summary>Legge solo le intestazioni (chiedendo il primo byte, per non scaricare video interi).</summary>
+    private async Task<(string? Warning, string? ContentType)> CheckMediaLinkAsync(Uri u)
+    {
+        try
+        {
+            using var client = http.CreateClient("framecheck");
+            using var req = new HttpRequestMessage(HttpMethod.Get, u);
+            req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
+            using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+            var ct = resp.Content.Headers.ContentType?.MediaType;
+            if (!resp.IsSuccessStatusCode)
+                return ($"Attenzione: il CDN ha risposto con errore {(int)resp.StatusCode}. Controlla il link (alcuni CDN bloccano le richieste dai server ma non dai browser).", ct);
+            return (null, ct);
+        }
+        catch (Exception)
+        {
+            return ($"Non è stato possibile raggiungere {u.Host} per verificarlo: controlla il link.", null);
+        }
     }
 
     public async Task<MediaAsset> AddYouTubeAsync(string title, string url)
@@ -220,7 +334,8 @@ public class SignageService(IDbContextFactory<ApplicationDbContext> factory, Med
         if (m is null) return true;
         db.MediaAssets.Remove(m);
         await db.SaveChangesAsync();
-        if (m.Type is MediaType.Immagine or MediaType.Video) storage.Delete(m.FileName);
+        // Solo i file caricati stanno sul disco; per i link (Url valorizzato) FileName è l'host.
+        if (m.Type is MediaType.Immagine or MediaType.Video && m.Url is null) storage.Delete(m.FileName);
         return true;
     }
 
